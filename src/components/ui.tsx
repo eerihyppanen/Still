@@ -13,6 +13,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useTheme } from "../theme/ThemeProvider";
+import { columnGap, screenPadding, singleWidth } from "./useScreenLayout";
 
 export function Txt({
   children,
@@ -46,10 +47,12 @@ export function Txt({
 }
 export function Screen({
   children,
+  hasHeader = false,
   contentContainerStyle,
   scrollRef,
   scrollViewProps,
 }: React.PropsWithChildren<{
+  hasHeader?: boolean;
   contentContainerStyle?: StyleProp<ViewStyle>;
   scrollRef?: React.Ref<React.ComponentRef<typeof ScrollView>>;
   scrollViewProps?: Omit<
@@ -60,7 +63,7 @@ export function Screen({
   const { colors } = useTheme();
   return (
     <SafeAreaView
-      edges={["top", "left", "right"]}
+      edges={hasHeader ? ["left", "right"] : ["top", "left", "right"]}
       style={{ flex: 1, backgroundColor: colors.background }}
     >
       <ScrollView
@@ -213,13 +216,17 @@ export function Section({ title, aside }: { title: string; aside?: string }) {
 }
 export const s = StyleSheet.create({
   screen: {
-    padding: 24,
+    padding: screenPadding,
     gap: 22,
     paddingBottom: 40,
-    maxWidth: 680,
+    maxWidth: singleWidth,
     width: "100%",
     alignSelf: "center",
   },
+  columns: { flexDirection: "row", alignItems: "flex-start", gap: columnGap },
+  // Start both columns at zero so text measured in portrait can't expand
+  // one column past the edge of the screen after rotation.
+  column: { width: 0, minWidth: 0, flexGrow: 1 },
   card: { borderRadius: 24, borderWidth: 1, padding: 20, gap: 12 },
   button: {
     minHeight: 52,

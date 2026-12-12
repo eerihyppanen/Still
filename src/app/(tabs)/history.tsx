@@ -1,8 +1,9 @@
 import { useRouter, useLocalSearchParams, useNavigation } from "expo-router";
 import type { NavigationProp } from "expo-router/react-navigation";
 import { View } from "react-native";
-import { Button, Empty, Heading, Screen, Section } from "../../components/ui";
+import { Button, Empty, Heading, Screen, Section, s } from "../../components/ui";
 import { CalendarHistory } from "../../components/CalendarHistory";
+import { useScreenLayout } from "../../components/useScreenLayout";
 import { Statistics } from "../../components/Statistics";
 import { WeeklyRecap } from "../../components/WeeklyRecap";
 import { useApp } from "../../state/AppProvider";
@@ -20,6 +21,7 @@ export default function History() {
     view?: string;
   }>();
   const activeView = view === "insights" ? "insights" : "calendar";
+  const { maxWidth, wide } = useScreenLayout();
   let selected = today;
   try {
     if (date) {
@@ -29,9 +31,23 @@ export default function History() {
   } catch {
     /* Ignore invalid incoming links. */
   }
+  const switcher = habits.length > 0 && (
+    <ChoiceControl
+      options={[
+        { value: "calendar", label: "Calendar" },
+        { value: "insights", label: "Insights" },
+      ] as const}
+      value={activeView}
+      onChange={(value) => navigation.setParams({ view: value })}
+    />
+  );
   return (
-    <Screen>
-      <Heading title="History" />
+    <Screen contentContainerStyle={{ maxWidth }}>
+      <Heading
+        title="History"
+        action={wide && switcher ? <View style={{ width: 320 }}>{switcher}</View> : undefined}
+      />
+      {!wide && switcher}
       {!habits.length ? (
         <Empty
           icon="calendar-outline"
@@ -46,20 +62,11 @@ export default function History() {
         />
       ) : (
         <>
-          <ChoiceControl
-            options={
-              [
-                { value: "calendar", label: "Calendar" },
-                { value: "insights", label: "Insights" },
-              ] as const
-            }
-            value={activeView}
-            onChange={(value) => navigation.setParams({ view: value })}
-          />
           <View
             style={{ display: activeView === "calendar" ? "flex" : "none" }}
           >
             <CalendarHistory
+              wide={wide}
               selectedDate={selected}
               habits={habits}
               records={completions}
@@ -68,12 +75,16 @@ export default function History() {
             />
           </View>
           {activeView === "insights" && (
-            <>
-              <Section title="Weekly recap" />
-              <WeeklyRecap />
-              <Section title="Statistics" />
-              <Statistics />
-            </>
+            <View style={wide ? s.columns : { gap: 22 }}>
+              <View style={[{ gap: 22 }, wide && s.column]}>
+                <Section title="Weekly recap" />
+                <WeeklyRecap />
+              </View>
+              <View style={[{ gap: 22 }, wide && s.column]}>
+                <Section title="Statistics" />
+                <Statistics />
+              </View>
+            </View>
           )}
         </>
       )}

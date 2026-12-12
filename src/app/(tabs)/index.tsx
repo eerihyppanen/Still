@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { View, Pressable, useWindowDimensions } from "react-native";
+import { View, Pressable } from "react-native";
 import { useRouter } from "expo-router";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import {
@@ -11,6 +11,7 @@ import {
   Txt,
   s,
 } from "../../components/ui";
+import { useScreenLayout } from "../../components/useScreenLayout";
 import { ProgressRing } from "../../components/ProgressRing";
 import { HabitRow } from "../../components/HabitRow";
 import { Disclosure } from "../../components/Disclosure";
@@ -32,7 +33,7 @@ export default function Today() {
   const router = useRouter();
   const { habits, completions, today, busy, setCompletion } = useApp();
   const { colors } = useTheme();
-  const { width, fontScale } = useWindowDimensions();
+  const { wide, maxWidth, columnWidth, fontScale } = useScreenLayout();
   const [expandedDate, setExpandedDate] = useState<string | null>(null);
   const [goalsExpandedDate, setGoalsExpandedDate] = useState<string | null>(null);
   const scheduled = todayHabits(habits, completions, today);
@@ -83,55 +84,8 @@ export default function Today() {
       />
     );
   }
-  return (
-    <Screen contentContainerStyle={{ gap: 16, paddingTop: 16 }}>
-      <View style={s.row}>
-        <View style={{ flexDirection: "row", gap: 7, alignItems: "center" }}>
-          <StillMark size={24} />
-          <Txt weight="700" size={21}>
-            still
-          </Txt>
-        </View>
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 8,
-            flexShrink: 1,
-          }}
-        >
-          <Txt size={12} muted style={{ flexShrink: 1 }}>
-            {formatDate(today, {
-              month: "short",
-              day: "numeric",
-              year: "numeric",
-            })}
-          </Txt>
-          {habits.length > 0 && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="New habit"
-              onPress={() => router.push("/habit-form")}
-              style={({ pressed }) => ({
-                width: 44,
-                height: 44,
-                borderRadius: 14,
-                alignItems: "center",
-                justifyContent: "center",
-                backgroundColor: colors.tint,
-                opacity: pressed ? 0.7 : 1,
-              })}
-            >
-              <Ionicons name="add" size={24} color={colors.primary} />
-            </Pressable>
-          )}
-        </View>
-      </View>
-      <View style={{ gap: 4 }}>
-        <Txt size={26} weight="700" style={{ letterSpacing: -0.5 }}>
-          Today
-        </Txt>
-      </View>
+  const overview = (
+    <View style={[{ gap: 16 }, wide && s.column]}>
       <View style={[s.row, { gap: 4 }]}>
         {weekDates(today).map((day) => (
           <Pressable
@@ -213,8 +167,8 @@ export default function Today() {
               total={daily.length}
               size={
                 fontScale > 1.35
-                  ? Math.min(width - 76, Math.round(100 * fontScale))
-                  : width < 360
+                  ? Math.min(columnWidth - 30, Math.round(100 * fontScale))
+                  : columnWidth < 312
                     ? 76
                     : 88
               }
@@ -222,6 +176,10 @@ export default function Today() {
           </View>
         </Card>
       )}
+    </View>
+  );
+  const habitList = (
+    <View style={[{ gap: 16 }, wide && s.column]}>
       {(dailyCompleted < daily.length || !scheduled.length) &&
         groups.length === 1 && (
           <Section
@@ -320,6 +278,61 @@ export default function Today() {
           )}
         </View>
       )}
+    </View>
+  );
+  return (
+    <Screen contentContainerStyle={{ maxWidth, gap: 16, paddingTop: 16 }}>
+      <View style={s.row}>
+        <View style={{ flexDirection: "row", gap: 7, alignItems: "center" }}>
+          <StillMark size={24} />
+          <Txt weight="700" size={wide ? 26 : 21}>
+            {wide ? "Today" : "still"}
+          </Txt>
+        </View>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 8,
+            flexShrink: 1,
+          }}
+        >
+          <Txt size={12} muted style={{ flexShrink: 1 }}>
+            {formatDate(today, {
+              month: "short",
+              day: "numeric",
+              year: "numeric",
+            })}
+          </Txt>
+          {habits.length > 0 && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="New habit"
+              onPress={() => router.push("/habit-form")}
+              style={({ pressed }) => ({
+                width: 44,
+                height: 44,
+                borderRadius: 14,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: colors.tint,
+                opacity: pressed ? 0.7 : 1,
+              })}
+            >
+              <Ionicons name="add" size={24} color={colors.primary} />
+            </Pressable>
+          )}
+        </View>
+      </View>
+      {!wide && (
+        <Txt size={26} weight="700" style={{ letterSpacing: -0.5 }}>
+          Today
+        </Txt>
+      )}
+      <View style={wide ? s.columns : { gap: 16 }}>
+        {overview}
+        {habitList}
+      </View>
     </Screen>
   );
 }

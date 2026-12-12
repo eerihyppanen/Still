@@ -10,6 +10,7 @@ import { formatDate, monthDates, parseDate, shiftMonth } from "../domain/dates";
 import type { Completion, DateKey, Habit } from "../domain/models";
 
 export function CalendarHistory({
+  wide = false,
   habits,
   records,
   today,
@@ -17,6 +18,7 @@ export function CalendarHistory({
   selectedDate,
   onDateChange,
 }: {
+  wide?: boolean;
   habits: Habit[];
   records: Completion[];
   today: DateKey;
@@ -54,8 +56,8 @@ export function CalendarHistory({
     const next = shiftMonth(month, amount);
     selectDate(next.slice(0, 7) === today.slice(0, 7) ? today : next);
   }
-  return (
-    <Card style={{ padding: 16, gap: 8 }}>
+  const grid = (
+    <View style={[{ gap: 8 }, wide && s.column]}>
       <View style={s.row}>
         <Pressable
           accessibilityRole="button"
@@ -173,10 +175,11 @@ export function CalendarHistory({
       <Txt size={12} muted>
         ✓ All planned done ● Check-in · Planned
       </Txt>
-      <View
-        style={{ height: 1, backgroundColor: colors.border, marginVertical: 6 }}
-      />
-      <View style={s.row}>
+    </View>
+  );
+  const checkIns = (
+    <View style={[{ gap: 8 }, wide && s.column]}>
+      <View style={[s.row, { flexWrap: "wrap" }]}>
         <Txt weight="600">
           {formatDate(selected, { month: "short", day: "numeric" })}
         </Txt>
@@ -218,6 +221,18 @@ export function CalendarHistory({
           }}
         />
       )}
+    </View>
+  );
+  return (
+    <Card style={[{ padding: 16, gap: 8 }, wide && s.columns]}>
+      {grid}
+      <View
+        style={[
+          { backgroundColor: colors.border },
+          wide ? { width: 1, alignSelf: "stretch" } : { height: 1, marginVertical: 6 },
+        ]}
+      />
+      {checkIns}
     </Card>
   );
 }

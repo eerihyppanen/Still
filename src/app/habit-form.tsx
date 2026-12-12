@@ -8,7 +8,6 @@ import {
   View,
   StyleSheet,
   ScrollView,
-  useWindowDimensions,
 } from "react-native";
 import {
   useRouter,
@@ -21,6 +20,7 @@ import { Disclosure } from "../components/Disclosure";
 import { ChoiceControl } from "../components/ChoiceControl";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { Button, Card, FieldError, Screen, Txt, s } from "../components/ui";
+import { screenPadding, useScreenLayout } from "../components/useScreenLayout";
 import { useApp } from "../state/AppProvider";
 import { useTheme } from "../theme/ThemeProvider";
 import {
@@ -44,7 +44,7 @@ export default function HabitForm() {
   const app = useApp();
   const { colors } = useTheme();
   const headerHeight = useHeaderHeight();
-  const { width } = useWindowDimensions();
+  const { wide, maxWidth, columnWidth, fontScale } = useScreenLayout();
   const habit = app.habits.find((h) => h.id === id);
   const schedule = habit && scheduleOn(habit, app.today);
   const [name, setName] = useState(habit?.name ?? ""),
@@ -80,6 +80,7 @@ export default function HabitForm() {
     null,
   );
   const emojiRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const sectionY = useRef({ scheduleFields: 0, options: 0 });
   const fieldY = useRef<Partial<Record<keyof HabitDraft, number>>>({});
   const draft: HabitDraft = {
     name,
@@ -114,8 +115,12 @@ export default function HabitForm() {
   useEffect(() => {
     if (!invalidField) return;
     const frame = requestAnimationFrame(() => {
+      const section = ["name", "weekdays", "weeklyTarget"].includes(invalidField)
+        ? "scheduleFields"
+        : "options";
+      const top = sectionY.current[section] + (fieldY.current[invalidField] ?? 0);
       scrollRef.current?.scrollTo({
-        y: Math.max(0, (fieldY.current[invalidField] ?? 0) - 12),
+        y: Math.max(0, top - 12),
         animated: true,
       });
       if (invalidField === "name") nameRef.current?.focus();
@@ -172,36 +177,20 @@ export default function HabitForm() {
         <Button title="Close" onPress={() => router.back()} />
       </Screen>
     );
-  return (
-    <KeyboardAvoidingView
-      style={{ flex: 1 }}
-      behavior={
-        Platform.OS === "ios"
-          ? "padding"
-          : Platform.OS === "android"
-            ? "height"
-            : undefined
-      }
-      keyboardVerticalOffset={Platform.OS === "android" ? headerHeight : 0}
+  const form = (
+    <Screen
+      scrollRef={scrollRef}
+      hasHeader
+      contentContainerStyle={[
+        { maxWidth, gap: 16, paddingTop: 20, paddingBottom: 24 },
+        wide && s.columns,
+      ]}
     >
-      <Stack.Screen
-        options={{
-          title: id ? "Edit habit" : "New habit",
-          headerRight: () => (
-            <Pressable
-              accessibilityRole="button"
-              disabled={app.busy}
-              onPress={() => router.back()}
-              style={{ padding: 12 }}
-            >
-              <Txt style={{ color: colors.primary }}>Cancel</Txt>
-            </Pressable>
-          ),
+      <View
+        style={[{ gap: 16 }, wide && s.column]}
+        onLayout={(event) => {
+          sectionY.current.scheduleFields = event.nativeEvent.layout.y;
         }}
-      />
-      <Screen
-        scrollRef={scrollRef}
-        contentContainerStyle={{ gap: 16, paddingTop: 20, paddingBottom: 24 }}
       >
         <View
           style={{ gap: 9 }}
@@ -231,7 +220,7 @@ export default function HabitForm() {
               event.nativeEvent.layout.y;
           }}
         >
-          <Card>
+          <Card style={{ paddingHorizontal: 16 }}>
             <Txt weight="600">Schedule</Txt>
             <ChoiceControl
               options={[
@@ -304,8 +293,8 @@ export default function HabitForm() {
                       style={{
                         minWidth: 44,
                         minHeight: 46,
-                        flex: 1,
-                        flexBasis: width < 420 ? "22%" : undefined,
+                        flexGrow: 1,
+                        flexBasis: columnWidth < 360 ? "22%" : 0,
                         borderRadius: 14,
                         backgroundColor: weekdays.includes(day.value)
                           ? colors.primary
@@ -348,8 +337,12 @@ export default function HabitForm() {
                 aria-checked={timeOfDay === group.key}
                 onPress={() => setTimeOfDay(group.key)}
                 style={{
+                  flexGrow: 1,
+                  flexBasis: columnWidth >= 440 * fontScale ? "22%" : "46%",
+                  alignItems: "center",
+                  justifyContent: "center",
                   minHeight: 44,
-                  paddingHorizontal: 12,
+                  paddingHorizontal: 6,
                   paddingVertical: 10,
                   borderRadius: 12,
                   backgroundColor:
@@ -371,6 +364,13 @@ export default function HabitForm() {
             ))}
           </View>
         </Card>
+      </View>
+      <View
+        style={[{ gap: 16 }, wide && s.column]}
+        onLayout={(event) => {
+          sectionY.current.options = event.nativeEvent.layout.y;
+        }}
+      >
         <Disclosure
           title="Appearance"
           summary={
@@ -598,7 +598,33 @@ export default function HabitForm() {
             </View>
           </View>
         </Disclosure>
-      </Screen>
+      </View>
+    </Screen>
+  );
+  // Padding follows the current viewport after rotation. Height mode keeps
+  // the first frame's height and can put Save behind the keyboard.
+  return (
+    <KeyboardAvoidingView
+      style={{ flex: 1 }}
+      behavior={Platform.OS === "web" ? undefined : "padding"}
+      keyboardVerticalOffset={Platform.OS === "android" ? headerHeight : 0}
+    >
+      <Stack.Screen
+        options={{
+          title: id ? "Edit habit" : "New habit",
+          headerRight: () => (
+            <Pressable
+              accessibilityRole="button"
+              disabled={app.busy}
+              onPress={() => router.back()}
+              style={{ padding: 12 }}
+            >
+              <Txt style={{ color: colors.primary }}>Cancel</Txt>
+            </Pressable>
+          ),
+        }}
+      />
+      {form}
       <SafeAreaView
         edges={["bottom", "left", "right"]}
         style={{
@@ -610,9 +636,9 @@ export default function HabitForm() {
         <View
           style={{
             width: "100%",
-            maxWidth: 680,
+            maxWidth,
             alignSelf: "center",
-            paddingHorizontal: 24,
+            paddingHorizontal: screenPadding,
             paddingVertical: 12,
             gap: 8,
           }}

@@ -2,13 +2,14 @@
   "expo": {
     "name": "Still",
     "slug": "still",
-    "version": "1.4.3",
-    "orientation": "portrait",
+    "version": "1.4.4",
+    "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "scheme": "still",
     "plugins": [
       "./plugins/with-offline-android.cjs",
+      "./plugins/with-android-icons.cjs",
       "expo-router",
       "expo-sqlite",
       [
@@ -61,16 +62,20 @@
       "bundleIdentifier": "com.still.habits"
     },
     "android": {
+      "icon": "./assets/android-icon-legacy.png",
+      "blockedPermissions": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#6B56BB",
         "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundImage": "./assets/android-icon-background.png",
-        "monochromeImage": "./assets/android-icon-monochrome.png"
+        "monochromeImage": "./assets/android-icon-foreground.png"
       },
       "predictiveBackGestureEnabled": true,
       "package": "com.still.habits",
       "allowBackup": false,
-      "versionCode": 9
+      "versionCode": 10
     },
     "web": {
       "favicon": "./assets/favicon.png",

@@ -27,10 +27,10 @@ const icon = svg(scaled(1.4), purple);
 fs.writeFileSync(path.join(assets, "icon.svg"), icon + "\n");
 png("icon.png", icon);
 png("favicon.png", icon, 64);
-// Same safe-zone mark in launcher and monochrome mode, without baked-in corners.
+// Only Android 7 uses the legacy shape. Newer launchers mask the adaptive layers.
+png("android-icon-legacy.png", icon.replace("<rect ", '<rect rx="220" '));
+// The white mark also supplies the alpha mask for themed icons.
 png("android-icon-foreground.png", svg(scaled(1.1)));
-png("android-icon-monochrome.png", svg(scaled(1.1)));
-png("android-icon-background.png", svg("", purple));
 // Crop only the viewBox around the mark so the configured width is useful at launch.
 const splash = (color) =>
   leaf

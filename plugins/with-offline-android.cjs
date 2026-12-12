@@ -21,7 +21,13 @@ const exclusions = domains
   .join("\n");
 const backupRules = `<?xml version="1.0" encoding="utf-8"?>\n<full-backup-content>\n${exclusions}\n</full-backup-content>\n`;
 const extractionRules = `<?xml version="1.0" encoding="utf-8"?>\n<data-extraction-rules>\n  <cloud-backup>\n${exclusions}\n  </cloud-backup>\n  <device-transfer>\n${exclusions}\n  </device-transfer>\n</data-extraction-rules>\n`;
-const releaseManifest = `<?xml version="1.0" encoding="utf-8"?>\n<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">\n  <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />\n  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />\n</manifest>\n`;
+const releaseManifest = `<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+  <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
+  <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" tools:node="remove" />
+</manifest>
+`;
 function configureManifest(value) {
   const app = value.manifest.application[0];
   app.$["android:allowBackup"] = "false";
@@ -78,7 +84,7 @@ class StillNoBackupAgent : BackupAgent() {
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import expo.modules.widgets.ExpoWidgetsAppWidgetProvider
 
 class StillTodayProvider : ExpoWidgetsAppWidgetProvider("StillToday") {
@@ -89,7 +95,7 @@ class StillTodayProvider : ExpoWidgetsAppWidgetProvider("StillToday") {
       val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
       if (launch != null) {
         launch.action = Intent.ACTION_VIEW
-        launch.data = Uri.parse("still:///")
+        launch.data = "still:///".toUri()
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         context.startActivity(launch)
       }

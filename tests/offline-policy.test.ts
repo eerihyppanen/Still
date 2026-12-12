@@ -23,7 +23,12 @@ test("offline policy excludes SQLite files, preferences and all app storage from
       );
   }
 });
-test("release overlay removes network permissions without changing debug permissions", () => {
+test("Still blocks shared storage and removes network and overlay access from releases", () => {
+  const { android } = require("../app.json").expo;
+  for (const permission of ["READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE"]) {
+    assert.ok(android.blockedPermissions?.includes("android.permission." + permission));
+  }
+  assert.match(releaseManifest, /android\.permission\.SYSTEM_ALERT_WINDOW[^>]+tools:node="remove"/);
   assert.match(
     releaseManifest,
     /android.permission.INTERNET[^>]+tools:node="remove"/,

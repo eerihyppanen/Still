@@ -2,6 +2,15 @@
 
 October 27–December 12, 2026.
 
+## Android 1.4.4 — December 12, 2026
+
+- TypeScript, Expo lint and 116 tests passed via `npm run check`. All 51 calendar and reminder tests passed in each of Helsinki, New York, Kolkata and Honolulu. Expo Doctor passed 19 of 20 checks. It recommended updates to 18 dependencies, which remain at their previous versions for this release.
+- Android release assembly and lint passed. The app report fell from 57 to 21 warnings with zero errors. The remaining warnings cover six private AppCompat resources, six potentially unused resources, three API-specific attributes, three version suggestions, two storage permission removal directives and the generated `screenOrientation="unspecified"`. The reminder module reported no issues.
+- The [1.4.4 APK](https://github.com/eerihyppanen/Still/releases/tag/v1.4.4) has version code 10, targets arm64-v8a and x86_64, and retains the Android debug certificate used for the previous GitHub releases. APK inspection confirmed that the shared storage, overlay, internet and network-state permissions are absent. Notifications and vibration remain available.
+- The Android prebuild produced three PNG launcher images per density. The standard and round adaptive icons reference the same leaf for foreground and monochrome, with the original purple background. Regression tests cover repeated prebuilds and a future generator producing real WebP data.
+- On the Pixel 7 emulator, rotating the open editor first exposed a clipped options column and a keyboard covering the save action. After the fixes, the columns fit side by side, a draft survived rotation and the keyboard check measured the form ending at 1,252 px above a keyboard starting at 1,517 px. The draft saved and appeared on Today. The widget interaction broadcast opened Today from History.
+- In airplane mode on a 2560 × 1600 Android 16 tablet emulator, installing the final APK over 1.4.3 preserved a sample habit and its check-in. Calendar showed the selected day beside the grid. Undo and recheck both worked, and Insights showed a 100% completion rate. The editor switched from two columns in landscape to one in portrait. The launcher displayed the purple leaf icon. These checks used emulators. Physical devices and iOS rotation remain untested.
+
 ## Android 1.4.3 — December 12, 2026
 
 - `npm run check` passed TypeScript, Expo lint and 114 tests. `npm run test:timezones` now includes reminder planning and notification actions. All 51 tests passed in each of Helsinki, New York, Kolkata and Honolulu.
