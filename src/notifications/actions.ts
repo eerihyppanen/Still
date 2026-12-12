@@ -31,6 +31,38 @@ type RecordValue = Record<string, unknown>;
 const record = (value: unknown): RecordValue =>
   value !== null && typeof value === "object" ? (value as RecordValue) : {};
 
+function reminderZone(data: RecordValue): string | undefined {
+  if (typeof data.timeZone === "string") return data.timeZone;
+  // Notifications already in the tray before the update only have a v2 signature.
+  if (typeof data.signature === "string") {
+    try {
+      const signature: unknown = JSON.parse(data.signature);
+      if (Array.isArray(signature) && signature[0] === "actions-v2" && typeof signature[6] === "string")
+        return signature[6];
+    } catch {
+      // Older or incomplete payload. Use the local clock.
+    }
+  }
+}
+
+function deliveryClock(delivered: Date, timeZone: string | undefined) {
+  if (timeZone) {
+    try {
+      const parts = new Intl.DateTimeFormat("en-US", {
+        timeZone, year: "numeric", month: "2-digit", day: "2-digit",
+        hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+      }).formatToParts(delivered);
+      const { year, month, day, hour, minute } = Object.fromEntries(
+        parts.map(({ type, value }) => [type, value]),
+      );
+      return { date: `${year}-${month}-${day}`, minutes: Number(hour) * 60 + Number(minute) };
+    } catch {
+      // A time zone unknown to this device must not break notification actions.
+    }
+  }
+  return { date: dateKey(delivered), minutes: delivered.getHours() * 60 + delivered.getMinutes() };
+}
+
 export function parseReminderResponse(value: unknown): ReminderAction | null {
   const response = record(value);
   const action =
@@ -68,23 +100,22 @@ export function parseReminderResponse(value: unknown): ReminderAction | null {
     !Number.isFinite(notification.date)
   )
     return null;
+  const delivered = new Date(notification.date);
+  if (!Number.isFinite(delivered.getTime())) return null;
   let date =
     typeof data.occurrenceDate === "string"
       ? data.occurrenceDate
-      : dateKey(new Date(notification.date));
+      : dateKey(delivered);
   if (
     typeof data.occurrenceDate !== "string" &&
     typeof data.reminderTime === "string" &&
     /^([01]\d|2[0-3]):[0-5]\d$/.test(data.reminderTime)
   ) {
-    // Android timestamps the posting time. Find the last scheduled occurrence.
-    const delivered = new Date(notification.date);
+    // Compare the posting time and the schedule in the same zone, even after travel.
+    const clock = deliveryClock(delivered, reminderZone(data));
+    date = clock.date;
     const [hour, minute] = data.reminderTime.split(":").map(Number);
-    if (
-      delivered.getHours() * 60 + delivered.getMinutes() <
-      hour! * 60 + minute!
-    )
-      date = addDays(date, -1);
+    if (clock.minutes < hour! * 60 + minute!) date = addDays(date, -1);
     if (
       typeof data.scheduleWeekday === "number" &&
       Number.isInteger(data.scheduleWeekday) &&

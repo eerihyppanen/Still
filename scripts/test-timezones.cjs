@@ -5,7 +5,7 @@ for (const zone of [
   "Asia/Kolkata",
   "Pacific/Honolulu",
 ]) {
-  console.log(`\nCalendar verification in ${zone}`);
+  console.log(`\nCalendar and reminder verification in ${zone}`);
   const result = spawnSync(
     process.execPath,
     [
@@ -15,6 +15,8 @@ for (const zone of [
       "tests/dates.test.ts",
       "tests/habits.test.ts",
       "tests/history.test.ts",
+      "tests/reminder-actions.test.ts",
+      "tests/reminders.test.ts",
     ],
     { env: { ...process.env, TZ: zone }, stdio: "inherit" },
   );

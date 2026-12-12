@@ -222,10 +222,10 @@ export default function Today() {
           </View>
         </Card>
       )}
-      {(daily.length > 0 || !scheduled.length) &&
-        (groups.length <= 1 || dailyCompleted === daily.length) && (
+      {(dailyCompleted < daily.length || !scheduled.length) &&
+        groups.length === 1 && (
           <Section
-            title={groups[0]?.title ?? "Today’s habits"}
+            title={groups[0]!.title}
             aside={daily.length ? `${daily.length} planned` : undefined}
           />
         )}

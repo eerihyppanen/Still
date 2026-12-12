@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { dailyProgress, todayHabits, weeklyRecap } from "../src/domain/history";
-import { summarize } from "../src/domain/habits";
+import { calendarProgress, summarize } from "../src/domain/habits";
 import type { Habit, Completion } from "../src/domain/models";
 const h: Habit = {
   id: "h",
@@ -68,6 +68,45 @@ test("daily progress uses actual check-ins and marks future dates as having no r
     ],
   );
 });
+test("calendar reads the history once even for many habits and days", () => {
+  const habits = Array.from({ length: 10 }, (_, i) => ({ ...h, id: String(i) }));
+  let visits = 0;
+  const history = habits.map(({ id }) => ({
+    habitId: id,
+    get date() {
+      visits++;
+      return "2026-10-26";
+    },
+  }));
+  const days = dailyProgress(habits, history,
+    ["2026-10-26", "2026-10-27", "2026-10-28", "2026-10-29"], "2026-10-29");
+  assert.deepEqual(days.map(d => d.completed), [10, 0, 0, 0]);
+  assert.equal(visits, history.length);
+});
+
+test("the calendar keeps edited check-ins, deduplicates entries and separates weekly goals", () => {
+  const changed: Habit = {
+    ...h, schedules: [
+      { effectiveDate: "2026-10-26", weekdays: [2] },
+      { effectiveDate: "2026-10-28", weekdays: [], weeklyTarget: 2 },
+    ],
+  };
+  const other = { ...h, id: "other" };
+  const { days, completedByDate, weeklyCheckIns } = calendarProgress([changed, other], [
+    ...records, ...records,
+    { habitId: "h", date: "2026-10-28" },
+    { habitId: "other", date: "2026-10-29" },
+  ], ["2026-10-26", "2026-10-28", "2026-10-29"], "2026-10-28");
+  assert.deepEqual([...weeklyCheckIns], [["2026-10-28", 1]]);
+  assert.deepEqual(completedByDate.get("2026-10-28"), new Set(["h"]));
+  assert.equal(completedByDate.has("2026-10-29"), false);
+  assert.deepEqual(days, [
+    { date: "2026-10-26", completed: 1, scheduled: 2, rate: 50 },
+    { date: "2026-10-28", completed: 0, scheduled: 1, rate: 0 },
+    { date: "2026-10-29", completed: 0, scheduled: 0, rate: 0 },
+  ]);
+});
+
 test("aggregate rates use scheduled check-ins as denominator rather than averaging percentages", () => {
   const other: Habit = {
     ...h,

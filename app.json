@@ -2,7 +2,7 @@
   "expo": {
     "name": "Still",
     "slug": "still",
-    "version": "1.4.2",
+    "version": "1.4.3",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -18,6 +18,7 @@
         }
       ],
       "@react-native-community/datetimepicker",
+      "./plugins/with-android-splash.cjs",
       [
         "expo-splash-screen",
         {
@@ -69,7 +70,7 @@
       "predictiveBackGestureEnabled": true,
       "package": "com.still.habits",
       "allowBackup": false,
-      "versionCode": 8
+      "versionCode": 9
     },
     "web": {
       "favicon": "./assets/favicon.png",

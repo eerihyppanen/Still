@@ -24,6 +24,7 @@ import expo.modules.notifications.service.delegates.ExpoSchedulingDelegate
 import kotlinx.parcelize.Parcelize
 import java.util.Calendar
 import java.util.Date
+import java.util.TimeZone
 
 class StillRemindersModule : Module() {
   override fun definition() = ModuleDefinition {
@@ -53,10 +54,14 @@ class ReminderTimeZoneReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     if (intent.action != Intent.ACTION_TIMEZONE_CHANGED) return
     val scheduler = ExpoSchedulingDelegate(context)
+    val timeZone = TimeZone.getDefault().id
     for (request in scheduler.getAllScheduledNotifications()) {
-      if (request.trigger is DeferredReminderTrigger) {
-        NotificationsService.schedule(context, request)
-      }
+      if (!request.identifier.startsWith("still:")) continue
+      val trigger = request.trigger
+      if (trigger !is DeferredReminderTrigger && trigger !is DailyTrigger && trigger !is WeeklyTrigger) continue
+      // Only future occurrences move. A notification already in the tray keeps its original zone.
+      request.content.body?.put("timeZone", timeZone)
+      NotificationsService.schedule(context, request)
     }
   }
 }

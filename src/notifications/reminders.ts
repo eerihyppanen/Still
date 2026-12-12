@@ -36,12 +36,17 @@ export function buildReminderPlan(
   canDeferRecurring = false,
   now = new Date(),
 ): ReminderPlan[] {
+  const completedToday = new Set(
+    completions.filter((entry) => entry.date === today).map((entry) => entry.habitId),
+  );
   return habits.flatMap((habit) => {
     if (habit.archived || !habit.reminderTime) return [];
     const resumeDate = pendingResumeDate(habit, today);
     const schedule = scheduleOn(habit, resumeDate ?? today);
     if (!schedule) return [];
     const [hour = 9, minute = 0] = habit.reminderTime.split(":").map(Number);
+    const done = completedToday.has(habit.id);
+    const timePassed = hour * 60 + minute <= now.getHours() * 60 + now.getMinutes();
     const title = `${habit.emoji} ${habit.name}`;
     const body = "Check in when you’re done.";
     const beforePause: ReminderPlan[] = [];
@@ -51,7 +56,7 @@ export function buildReminderPlan(
         if (!period.endDate || period.endDate <= today) continue;
         const start = period.startDate > today ? period.startDate : today;
         for (let date = start; date < period.endDate && date < resumeDate; date = addDays(date, 1)) {
-          if (date === today && hour * 60 + minute <= now.getHours() * 60 + now.getMinutes()) continue;
+          if (date === today && (done || timePassed)) continue;
           if (!isScheduled(habit, date)) continue;
           if (scheduleOn(habit, date)?.weeklyTarget !== undefined &&
               isWeeklyGoalMet(weeklyGoalProgress(habit, completions, date))) continue;
@@ -65,6 +70,10 @@ export function buildReminderPlan(
       }
     }
     let firstReminderDate = resumeDate;
+    // Keep Android's recurring alarm, but never let it fire again on a completed day.
+    // A platform with only dated deferrals can keep its normal recurrence after the alert time.
+    if (!firstReminderDate && done && (canDeferRecurring || !timePassed) && isScheduled(habit, today))
+      firstReminderDate = addDays(today, 1);
     if (
       schedule.weeklyTarget !== undefined &&
       isWeeklyGoalMet(weeklyGoalProgress(habit, completions, today))
@@ -103,7 +112,7 @@ export function buildReminderPlan(
         minute,
         ...(firstReminderDate ? { startsOn: firstReminderDate } : {}),
         signature: JSON.stringify([
-          "actions-v2",
+          "actions-v3",
           title,
           body,
           weekday,

@@ -73,26 +73,53 @@ export function habitStats(
       : 0,
   };
 }
+export function calendarProgress(
+  habits: Habit[],
+  records: Completion[],
+  dates: DateKey[],
+  today: DateKey,
+) {
+  // Only keep check-ins for the requested range. A month needs one pass over history.
+  const completedByDate = new Map<DateKey, Set<string>>();
+  const weeklyCheckIns = new Map<DateKey, number>();
+  for (const date of dates) {
+    if (date <= today) completedByDate.set(date, new Set());
+  }
+  for (const { date, habitId } of records) completedByDate.get(date)?.add(habitId);
+
+  const days = dates.map((date) => {
+    const done = completedByDate.get(date);
+    let completed = 0;
+    let scheduled = 0;
+    let weekly = 0;
+    if (done) {
+      for (const habit of habits) {
+        const checked = done.has(habit.id);
+        if (scheduleOn(habit, date)?.weeklyTarget !== undefined) {
+          if (checked) weekly++;
+        } else if (checked) {
+          completed++;
+          scheduled++;
+        } else if (isScheduled(habit, date)) scheduled++;
+      }
+    }
+    if (weekly) weeklyCheckIns.set(date, weekly);
+    const rate = scheduled ? Math.round((completed / scheduled) * 100) : 0;
+    return { date, completed, scheduled, rate };
+  });
+  return { days, completedByDate, weeklyCheckIns };
+}
 export function summarize(
   habits: Habit[],
   records: Completion[],
   dates: DateKey[],
   today: DateKey,
 ) {
-  let completed = 0,
-    scheduled = 0;
-  for (const habit of habits) {
-    const done = completionSet(records, habit.id, today);
-    for (const date of dates) {
-      if (date > today) continue;
-      if (
-        scheduleOn(habit, date)?.weeklyTarget === undefined &&
-        (isScheduled(habit, date) || done.has(date))
-      ) {
-        scheduled++;
-        if (done.has(date)) completed++;
-      }
-    }
+  let completed = 0;
+  let scheduled = 0;
+  for (const day of calendarProgress(habits, records, dates, today).days) {
+    completed += day.completed;
+    scheduled += day.scheduled;
   }
   return {
     completed,

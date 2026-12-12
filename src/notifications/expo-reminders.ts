@@ -119,6 +119,7 @@ export function syncReminders(
       };
     try {
       const n = await nativeNotifications();
+      const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
       const driver: ReminderDriver = {
         list: async () =>
           (await n.getAllScheduledNotificationsAsync()).map((item) => ({
@@ -135,6 +136,7 @@ export function syncReminders(
             data: {
               habitId: plan.habitId,
               signature: plan.signature,
+              timeZone,
               reminderTime: habits.find((h) => h.id === plan.habitId)?.reminderTime,
               scheduleWeekday: plan.weekday,
               ...(plan.occurrenceDate ? { occurrenceDate: plan.occurrenceDate } : {}),
@@ -224,7 +226,7 @@ export function syncReminders(
       const plans = buildReminderPlan(
         habits,
         today,
-        Intl.DateTimeFormat().resolvedOptions().timeZone,
+        timeZone,
         completions,
         supportsDeferredReminders,
       );

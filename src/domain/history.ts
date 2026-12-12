@@ -1,5 +1,5 @@
 import type { Completion, DateKey, Habit } from "./models";
-import { isScheduled, summarize, weeklyGoalProgress } from "./habits";
+import { calendarProgress, isScheduled, summarize, weeklyGoalProgress } from "./habits";
 import { weekDates } from "./dates";
 export function dailyProgress(
   habits: Habit[],
@@ -7,10 +7,7 @@ export function dailyProgress(
   dates: DateKey[],
   today: DateKey,
 ) {
-  return dates.map((date) => ({
-    date,
-    ...summarize(habits, records, [date], today),
-  }));
+  return calendarProgress(habits, records, dates, today).days;
 }
 export function todayHabits(
   habits: Habit[],

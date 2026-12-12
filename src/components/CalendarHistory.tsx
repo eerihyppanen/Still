@@ -5,8 +5,7 @@ import { Button, Card, Txt, s } from "./ui";
 import { HabitRow } from "./HabitRow";
 import { useTheme } from "../theme/ThemeProvider";
 import { useApp } from "../state/AppProvider";
-import { dailyProgress } from "../domain/history";
-import { isScheduled, scheduleOn } from "../domain/habits";
+import { calendarProgress, isScheduled, scheduleOn } from "../domain/habits";
 import { formatDate, monthDates, parseDate, shiftMonth } from "../domain/dates";
 import type { Completion, DateKey, Habit } from "../domain/models";
 
@@ -33,30 +32,16 @@ export function CalendarHistory({
   const month = selected.slice(0, 7) + "-01";
   const { colors } = useTheme();
   const app = useApp();
-  const days = useMemo(
-    () => dailyProgress(habits, records, monthDates(month), today),
+  const { days, weeklyCheckIns, completedByDate } = useMemo(
+    () => calendarProgress(habits, records, monthDates(month), today),
     [habits, records, month, today],
   );
-  const weeklyCheckIns = useMemo(() => {
-    const byId = new Map(habits.map((habit) => [habit.id, habit]));
-    const counts = new Map<DateKey, number>();
-    const monthPrefix = month.slice(0, 7);
-    for (const { habitId, date } of records) {
-      if (date > today || !date.startsWith(monthPrefix)) continue;
-      const habit = byId.get(habitId);
-      if (habit && scheduleOn(habit, date)?.weeklyTarget !== undefined)
-        counts.set(date, (counts.get(date) ?? 0) + 1);
-    }
-    return counts;
-  }, [habits, records, month, today]);
   const offset = (parseDate(month).getDay() + 6) % 7;
   const earliest =
     habits
       .reduce((min, h) => (h.createdDate < min ? h.createdDate : min), today)
       .slice(0, 7) + "-01";
-  const done = new Set(
-    records.filter((r) => r.date === selected).map((r) => r.habitId),
-  );
+  const done = completedByDate.get(selected) ?? new Set<string>();
   const selectedHabits = habits.filter(
     (h) => isScheduled(h, selected) || done.has(h.id),
   );

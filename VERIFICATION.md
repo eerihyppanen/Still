@@ -1,6 +1,17 @@
 # Verification record
 
-Dates: October 27–November 22, 2026.
+October 27–December 12, 2026.
+
+## Android 1.4.3 — December 12, 2026
+
+- `npm run check` passed TypeScript, Expo lint and 114 tests. `npm run test:timezones` now includes reminder planning and notification actions. All 51 tests passed in each of Helsinki, New York, Kolkata and Honolulu.
+- A disposable Pixel 7 emulator reproduced the two visible issues on 1.4.2. Checking off a morning and an evening habit left a 09:00 alarm for that day and a “Morning” heading over both completed habits. After the update, only the next day's 09:00 alarm remained. Undo restored today's alarm, checking in again deferred it, and Today showed “2 completed” without the stray heading.
+- With Still closed, changing between Helsinki and Stockholm moved the pending alarm to 09:00 local time. A notification delivered in Helsinki stayed actionable after switching to Stockholm before 09:00 there. **Done** saved that day's check-in. The reminder returned the next day and **Done** produced a two-day streak. Android decides the actual delivery time.
+- A test render with ten habits and 3,650 check-ins read each record once for a 31-day calendar, including weekly markers and the selected day's rows. The earlier daily progress calculation alone visited 1,131,500 records. A comparison of 100 mixed schedules and 3,100 daily results matched the previous totals and percentages.
+- The calendar showed 2 of 2 for the previous day and 1 of 2 for today. Completing the remaining habit from Calendar updated both views and kept tomorrow's alarm.
+- Android release assembly, `app:lintRelease` and `:still-reminders:lintRelease` passed. Full app lint reported zero errors and 57 warnings. The splash regression test and inspection of the compiled APK confirmed that only the Android 13+ style contains `android:windowSplashScreenBehavior`. Both styles retain the leaf, background and app theme.
+- The [1.4.3 APK](https://github.com/eerihyppanen/Still/releases/tag/v1.4.3) has Android version code 9 and the same signing certificate as 1.4.2. It supports arm64-v8a and x86_64 and has no internet or network-state permission. The [release checksums](./releases/SHA256SUMS.txt) identify the tested APK.
+- The Pixel 7 emulator installed 1.4.3 over the published 1.4.2 APK in airplane mode. Both habits and their check-ins survived, the leaf appeared in light and dark mode, and Settings showed 1.4.3. For older Android versions, verification covered the packaged resources only.
 
 ## Android 1.4.2 — November 22, 2026
 

@@ -95,6 +95,58 @@ test("raw Android headless action payloads decode dataString and reject malforme
   };
   assert.equal(parseReminderResponse(malformed), null);
 });
+test("Done after travelling west uses the day of delivery in the reminder's time zone", async () => {
+  const previous = process.env.TZ;
+  try {
+    process.env.TZ = "Europe/Stockholm";
+    // 09:00 Friday in Helsinki, 08:00 Friday in Stockholm.
+    const posted = Date.parse("2026-10-30T07:00:00Z");
+    for (const data of [
+      { timeZone: "Europe/Helsinki", scheduleWeekday: null },
+      { timeZone: "Europe/Helsinki", scheduleWeekday: 6 },
+      { signature: JSON.stringify(["actions-v2", "Read", "Check in", null, 9, 0, "Europe/Helsinki"]) },
+    ]) {
+      const { driver, snapshot } = setup();
+      const parsed = parseReminderResponse({
+        actionIdentifier: "stillDone",
+        notification: {
+          date: posted,
+          request: {
+            identifier: data.scheduleWeekday ? "still:h:6" : "still:h:daily",
+            content: { dataString: JSON.stringify({ habitId: "h", reminderTime: "09:00", ...data }) },
+          },
+        },
+      });
+      assert.ok(parsed);
+      assert.equal(await runReminderAction(parsed, driver, posted + 60_000), "done");
+      assert.deepEqual(snapshot.completions, [{ habitId: "h", date: "2026-10-30" }]);
+    }
+  } finally {
+    if (previous === undefined) delete process.env.TZ;
+    else process.env.TZ = previous;
+  }
+});
+
+test("a delayed alert from yesterday cannot check off today after a time zone change", async () => {
+  const posted = Date.parse("2026-10-30T22:05:00Z"); // 00:05 Saturday in Helsinki
+  const parsed = parseReminderResponse({
+    actionIdentifier: "stillDone",
+    notification: {
+      date: posted,
+      request: {
+        identifier: "still:h:daily",
+        content: { data: { habitId: "h", timeZone: "Europe/Helsinki", reminderTime: "23:55" } },
+      },
+    },
+  });
+  assert.ok(parsed);
+  assert.equal(parsed.date, "2026-10-30");
+  const { driver, snapshot } = setup();
+  snapshot.habits = [{ ...habit, reminderTime: "23:55" }];
+  assert.equal(await runReminderAction(parsed, driver, new Date(2026, 9, 31, 10).getTime()), "ignored");
+  assert.deepEqual(snapshot.completions, []);
+});
+
 test("a recurring reminder delivered after midnight retains the last scheduled occurrence", () => {
   const response = {
     actionIdentifier: "stillDone",

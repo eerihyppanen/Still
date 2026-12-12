@@ -57,6 +57,64 @@ function driver() {
     },
   };
 }
+test("an early check-in skips today's alert, and undo restores it before it fires", async () => {
+  const today = "2026-10-26";
+  const early = new Date(2026, 9, 26, 8);
+  const daily: Habit = {
+    ...habit,
+    schedules: [{ effectiveDate: today, weekdays: [0, 1, 2, 3, 4, 5, 6] }],
+  };
+  const goal: Habit = {
+    ...habit, id: "gym",
+    schedules: [{ effectiveDate: today, weekdays: [], weeklyTarget: 3 }],
+  };
+  const plan = (records: Completion[]) =>
+    buildReminderPlan([daily, goal], today, "Europe/Helsinki", records, true, early);
+  const { os, scheduled } = driver();
+  await reconcileReminders(os, plan([]), true);
+  const original = [...scheduled.values()];
+  const checked = plan([{ habitId: "h", date: today }, { habitId: "gym", date: today }]);
+  assert.deepEqual(checked.map(p => [p.id, p.startsOn]), [
+    ["still:h:daily", "2026-10-27"],
+    ["still:gym:daily", "2026-10-27"],
+  ]);
+  await reconcileReminders(os, checked, true);
+  assert.notDeepEqual([...scheduled.values()], original);
+  await reconcileReminders(os, plan([]), true);
+  assert.deepEqual([...scheduled.values()], original);
+});
+
+test("weekday check-ins keep the next scheduled day and respect a later pause", () => {
+  const today = "2026-10-26";
+  const records = [{ habitId: habit.id, date: today }];
+  const early = new Date(2026, 9, 26, 8);
+  const plans = buildReminderPlan([habit], today, "UTC", records, true, early);
+  assert.equal(plans.find(p => p.weekday === 2)?.startsOn, "2026-10-27");
+  assert.ok(plans.some(p => p.weekday === 4));
+  const fallback = buildReminderPlan([habit], today, "UTC", records, false, early);
+  assert.equal(fallback[0]?.occurrenceDate, "2026-10-28");
+  const paused: Habit = { ...habit, periods: [
+    { startDate: today, endDate: "2026-10-29" },
+    { startDate: "2026-11-04", endDate: null },
+  ] };
+  for (const native of [true, false]) {
+    const plan = buildReminderPlan([paused], today, "UTC", records, native, early);
+    assert.deepEqual(plan.filter(p => p.id.includes("before-pause")).map(p => p.occurrenceDate),
+      ["2026-10-28"]);
+    assert.ok(plan.some(p => (p.startsOn ?? p.occurrenceDate) === "2026-11-04"));
+  }
+});
+
+test("a completed day cannot shorten a pause", () => {
+  const today = "2026-10-26";
+  const records = [{ habitId: habit.id, date: today }];
+  const paused: Habit = { ...habit, periods: [
+    { startDate: today, endDate: today },
+    { startDate: "2026-11-11", endDate: null },
+  ] };
+  const plan = buildReminderPlan([paused], today, "UTC", records, true, new Date(2026, 9, 26, 8));
+  assert.equal(plan[0]?.startsOn, "2026-11-11");
+});
 test("pausing cancels recurring reminders and schedules the first weekday back", async () => {
   const { os, scheduled } = driver();
   const today = "2026-10-27";
