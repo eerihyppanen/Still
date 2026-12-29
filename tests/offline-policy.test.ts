@@ -9,6 +9,26 @@ const {
   configureManifest,
 } = require("../plugins/with-offline-android.cjs");
 
+test("widget refreshes after reboot, upgrade and clock changes without duplicating filters", () => {
+  const receiver = {
+    $: { "android:name": ".StillTodayProvider" },
+    "intent-filter": [{ action: [{ $: { "android:name": "android.appwidget.action.APPWIDGET_UPDATE" } }] }],
+  };
+  const manifest = { manifest: { application: [{ $: {}, receiver: [receiver] }] } };
+  configureManifest(manifest);
+  configureManifest(manifest);
+  const names = receiver["intent-filter"].flatMap(filter =>
+    filter.action.map(action => action.$["android:name"]),
+  );
+  assert.deepEqual(names.sort(), [
+    "android.appwidget.action.APPWIDGET_UPDATE",
+    "android.intent.action.BOOT_COMPLETED",
+    "android.intent.action.MY_PACKAGE_REPLACED",
+    "android.intent.action.TIMEZONE_CHANGED",
+    "android.intent.action.TIME_SET",
+  ]);
+});
+
 test("offline policy excludes SQLite files, preferences and all app storage from backup and transfer", () => {
   for (const domain of ["root", "file", "database", "sharedpref", "external"]) {
     assert.match(

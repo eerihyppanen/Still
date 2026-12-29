@@ -47,12 +47,14 @@ export function Txt({
 }
 export function Screen({
   children,
+  footer,
   hasHeader = false,
   contentContainerStyle,
   scrollRef,
   scrollViewProps,
 }: React.PropsWithChildren<{
   hasHeader?: boolean;
+  footer?: React.ReactNode;
   contentContainerStyle?: StyleProp<ViewStyle>;
   scrollRef?: React.Ref<React.ComponentRef<typeof ScrollView>>;
   scrollViewProps?: Omit<
@@ -63,7 +65,7 @@ export function Screen({
   const { colors } = useTheme();
   return (
     <SafeAreaView
-      edges={hasHeader ? ["left", "right"] : ["top", "left", "right"]}
+      edges={hasHeader ? (footer ? ["bottom", "left", "right"] : ["left", "right"]) : ["top", "left", "right"]}
       style={{ flex: 1, backgroundColor: colors.background }}
     >
       <ScrollView
@@ -74,6 +76,7 @@ export function Screen({
       >
         {children}
       </ScrollView>
+      {footer}
     </SafeAreaView>
   );
 }

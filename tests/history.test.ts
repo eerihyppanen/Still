@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { dailyProgress, todayHabits, weeklyRecap } from "../src/domain/history";
-import { calendarProgress, summarize } from "../src/domain/habits";
+import { calendarProgress, currentStreak, habitStats, indexCheckIns, summarize, weeklyGoalProgress } from "../src/domain/habits";
+import { datesBetween } from "../src/domain/dates";
 import type { Habit, Completion } from "../src/domain/models";
 const h: Habit = {
   id: "h",
@@ -16,6 +17,46 @@ const h: Habit = {
   reminderTime: null,
 };
 const records: Completion[] = [{ habitId: "h", date: "2026-10-26" }];
+test("one history index supplies streaks and weekly targets without counting later check-ins", () => {
+  const habits = Array.from({ length: 10 }, (_, i) => ({ ...h, id: String(i) }));
+  let reads = 0;
+  const history = habits.flatMap(habit =>
+    ["2026-10-26", "2026-10-27", "2026-10-28"].map(date => ({
+      get habitId() { reads++; return habit.id; }, date,
+    })),
+  );
+  const today = "2026-10-27";
+  const index = indexCheckIns(history, today);
+  assert.equal(todayHabits(habits, index, today).length, 10);
+  for (const habit of habits) {
+    assert.equal(currentStreak(habit, index, today), 2);
+    assert.equal(habitStats(habit, index, today).currentStreak, 2);
+    const weekly = { ...habit, schedules: [{ ...h.schedules[0]!, weeklyTarget: 3 }] };
+    assert.deepEqual(weeklyGoalProgress(weekly, index, today), { completed: 2, target: 3 });
+  }
+  assert.ok(reads <= history.length);
+  assert.equal(habitStats(h, index, today).currentStreak, 0);
+});
+test("the fast streak matches full statistics through pauses, misses and goal changes", () => {
+  const habit: Habit = {
+    ...h,
+    periods: [
+      { startDate: h.createdDate, endDate: "2026-10-28" },
+      { startDate: "2026-10-30", endDate: null },
+    ],
+    schedules: [
+      ...h.schedules,
+      { effectiveDate: "2026-11-03", weekdays: [], weeklyTarget: 2 },
+      { effectiveDate: "2026-11-06", weekdays: [1, 2, 3, 4, 5] },
+    ],
+  };
+  const dates = datesBetween(h.createdDate, "2026-11-13");
+  const history = dates.filter((_, i) => i % 5 !== 3).map(date => ({ habitId: h.id, date }));
+  for (const day of dates) {
+    const index = indexCheckIns(history, day);
+    assert.equal(currentStreak(habit, index, day), habitStats(habit, history, day).currentStreak, day);
+  }
+});
 test("weekly recap keeps historical check-ins and ranks consistency by completion rate", () => {
   const archived: Habit = {
     ...h,

@@ -2,6 +2,7 @@ import type { Completion, Habit } from "../domain/models";
 import { addDays, weekDates } from "../domain/dates";
 import {
   isScheduled,
+  indexCheckIns,
   isWeeklyGoalMet,
   pendingResumeDate,
   scheduleOn,
@@ -36,16 +37,15 @@ export function buildReminderPlan(
   canDeferRecurring = false,
   now = new Date(),
 ): ReminderPlan[] {
-  const completedToday = new Set(
-    completions.filter((entry) => entry.date === today).map((entry) => entry.habitId),
-  );
+  const weekStart = weekDates(today)[0]!;
+  const recent = indexCheckIns(completions.filter(entry => entry.date >= weekStart), today);
   return habits.flatMap((habit) => {
     if (habit.archived || !habit.reminderTime) return [];
     const resumeDate = pendingResumeDate(habit, today);
     const schedule = scheduleOn(habit, resumeDate ?? today);
     if (!schedule) return [];
     const [hour = 9, minute = 0] = habit.reminderTime.split(":").map(Number);
-    const done = completedToday.has(habit.id);
+    const done = recent.byHabit.get(habit.id)?.has(today);
     const timePassed = hour * 60 + minute <= now.getHours() * 60 + now.getMinutes();
     const title = `${habit.emoji} ${habit.name}`;
     const body = "Check in when you’re done.";
@@ -65,7 +65,7 @@ export function buildReminderPlan(
             habitId: habit.id, title, body, hour, minute, weekday: null, occurrenceDate: date,
             signature: JSON.stringify(["before-pause", title, body, date, hour, minute, timeZone]),
           });
-          if (beforePause.length > 60) return beforePause; // Reconciliation reports the slot limit.
+          if (!canDeferRecurring && beforePause.length > 60) return beforePause; // iOS slot limit
         }
       }
     }
@@ -76,7 +76,7 @@ export function buildReminderPlan(
       firstReminderDate = addDays(today, 1);
     if (
       schedule.weeklyTarget !== undefined &&
-      isWeeklyGoalMet(weeklyGoalProgress(habit, completions, today))
+      isWeeklyGoalMet(weeklyGoalProgress(habit, recent, today))
     ) {
       const nextMonday = addDays(weekDates(today)[0]!, 7);
       if (!firstReminderDate || firstReminderDate < nextMonday)
@@ -129,34 +129,47 @@ export async function reconcileReminders(
   driver: ReminderDriver,
   desired: ReminderPlan[],
   enabled: boolean,
+  limit = 60,
 ): Promise<void> {
   const existing = (await driver.list()).filter((item) =>
     item.id.startsWith("still:"),
   );
-  const wanted = enabled ? desired : [];
-  // Keep below the iOS pending-notification ceiling. Never silently omit a habit.
-  if (wanted.length > 60) {
-    for (const item of existing) await driver.cancel(item.id);
-    throw new Error(
-      "Reminders need more than 60 notification slots. Turn off some habit reminders or use an every-day schedule.",
-    );
+  let wanted = enabled ? desired : [];
+  const overflow = wanted.length > limit;
+  const scheduled = new Map(existing.map(item => [item.id, item.signature]));
+  if (overflow) {
+    // Keep working slots first, including edits that replace the same identifier.
+    // Allocate spare slots in whole groups so a new habit gets all of its weekdays.
+    const additions = new Map<string, ReminderPlan[]>();
+    wanted = desired.filter(plan => {
+      if (scheduled.has(plan.id)) return true;
+      const group = additions.get(plan.habitId) ?? [];
+      group.push(plan);
+      additions.set(plan.habitId, group);
+      return false;
+    }).slice(0, limit);
+    for (const group of additions.values())
+      if (wanted.length + group.length <= limit) wanted.push(...group);
   }
   const byId = new Map(wanted.map((item) => [item.id, item]));
-  try {
-    for (const item of existing)
-      if (item.signature !== byId.get(item.id)?.signature)
-        await driver.cancel(item.id);
-    const unchanged = new Set(
-      existing
-        .filter((item) => item.signature === byId.get(item.id)?.signature)
-        .map((item) => item.id),
-    );
-    for (const item of wanted)
-      if (!unchanged.has(item.id)) await driver.schedule(item);
-  } catch (error) {
-    // Remove any partially updated set; the saved preferences can safely be retried on resume.
-    for (const item of await driver.list())
-      if (item.id.startsWith("still:")) await driver.cancel(item.id);
-    throw error;
+  for (const item of existing)
+    if (item.signature !== byId.get(item.id)?.signature)
+      await driver.cancel(item.id);
+  let failed = false;
+  for (const plan of wanted) {
+    if (scheduled.get(plan.id) === plan.signature) continue;
+    try {
+      await driver.schedule(plan);
+    } catch {
+      // Some drivers can enqueue a request before reporting failure.
+      failed = true;
+      await driver.cancel(plan.id);
+    }
   }
+  if (failed)
+    throw new Error("Some reminders are unavailable. Retry in Settings.");
+  if (overflow)
+    throw new Error(
+      `Only ${limit} reminder slots are available. Some reminders could not be set. Choose fewer days or turn off a reminder.`,
+    );
 }

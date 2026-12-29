@@ -6,7 +6,7 @@ import { parseDate } from "../domain/dates";
 import {
   REMINDER_CATEGORY,
   NOTIFICATION_TASK,
-  reconcileSnoozes,
+  reconcileNotificationTray,
 } from "./actions";
 import {
   TEST_REMINDER_ID,
@@ -185,7 +185,7 @@ export function syncReminders(
           hapticsEnabled: false,
         },
       };
-      await reconcileSnoozes(
+      await reconcileNotificationTray(
         {
           scheduled: async () =>
             (await n.getAllScheduledNotificationsAsync()).map((item) => ({
@@ -196,6 +196,7 @@ export function syncReminders(
             (await n.getPresentedNotificationsAsync()).map((item) => ({
               id: item.request.identifier,
               data: item.request.content.data ?? {},
+              deliveredAt: item.date,
             })),
           cancel: (id) => n.cancelScheduledNotificationAsync(id),
           dismiss: (id) => n.dismissNotificationAsync(id),
@@ -230,7 +231,9 @@ export function syncReminders(
         completions,
         supportsDeferredReminders,
       );
-      await reconcileReminders(driver, plans, true);
+      // Reserve iOS notification slots for tests and snoozes. Android reports
+      // scheduling failures through its own driver.
+      await reconcileReminders(driver, plans, true, Platform.OS === "android" ? Infinity : 60);
       return {
         state: "ready",
         message: plans.length

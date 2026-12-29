@@ -40,7 +40,7 @@ interface AppContextValue extends Snapshot {
     id: string,
     date: DateKey,
     completed: boolean,
-  ) => Promise<void>;
+  ) => Promise<boolean>;
   setArchived: (id: string, archived: boolean) => Promise<void>;
   setPause: (id: string, resumeDate: DateKey | null) => Promise<void>;
   deleteHabit: (id: string) => Promise<void>;

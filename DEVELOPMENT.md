@@ -1,5 +1,13 @@
 # Implementation phases
 
+## Reminder reliability, widget refresh and quick undo
+
+Today, Calendar and habit details offer Undo for the last newly saved check-in. The action holds the original habit and date even if the selected calendar day changes. It clears on navigation or after six seconds, extended by Android’s accessibility timeout when requested. Unchecking still works after the action disappears.
+
+Today indexes check-ins by habit once and counts back to the last missed scheduled day. Insights uses the same index to calculate full streak history. Reminder reconciliation clears a delivered alert when its habit and scheduled date match a check-in. Android relies on the native scheduler for capacity. On iOS, existing reminders get priority within 60 slots, leaving room for tests and snoozes. A failed request no longer removes other habits’ reminders.
+
+The Android widget stores up to three visible rows per day for weeks when the schedule or progress changes and the week after each change. The last applicable week repeats until another change. This lets the widget show a new date, reset weekly goals and resume paused habits while Still is closed. An inexact alarm requests a refresh at local midnight without waking the phone. Android may delay the refresh during sleep. Clock changes, restarts and app updates also refresh installed widgets. Removing the last widget cancels the alarm.
+
 ## Three-pass review and local APK — November 6, 2026
 
 The first pass replaced motivational filler with direct labels and instructions across Today, Habits, History, forms, loading, notifications and error handling. Today no longer includes a greeting paragraph or repeated slogan. Forms use New habit, Schedule, Notes and Color.

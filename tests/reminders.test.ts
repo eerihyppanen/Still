@@ -20,6 +20,18 @@ const habit: Habit = {
   schedules: [{ effectiveDate: "2026-10-26", weekdays: [1, 3] }],
   periods: [{ startDate: "2026-10-26", endDate: null }],
 };
+test("a long clock rollback cannot drop Android's recurring reminder after a pause", () => {
+  const paused: Habit = { ...habit,
+    schedules: [{ effectiveDate: habit.createdDate, weekdays: [0, 1, 2, 3, 4, 5, 6] }],
+    periods: [
+      { startDate: habit.createdDate, endDate: "2027-01-01" },
+      { startDate: "2027-01-03", endDate: null },
+    ],
+  };
+  const plans = buildReminderPlan([paused], habit.createdDate, "UTC", [], true, new Date(2026, 9, 26, 8));
+  assert.ok(plans.some(plan => plan.occurrenceDate === "2026-12-31"));
+  assert.ok(plans.some(plan => plan.startsOn === "2027-01-03"));
+});
 test("moving back before a pause preserves eligible reminders on either side of the gap", () => {
   const paused: Habit = { ...habit, periods: [
     { startDate: habit.createdDate, endDate: "2026-10-29" },
@@ -285,6 +297,61 @@ test("partial scheduling failures clean up and allow a later retry", async () =>
     ),
   );
   assert.equal(d.scheduled.size, 0);
+});
+test("overflow protects existing alerts, even if a new habit is ordered first", async () => {
+  const d = driver();
+  const routines = Array.from({ length: 12 }, (_, i): Habit => ({
+    ...habit, id: String(i),
+    schedules: [{ effectiveDate: habit.createdDate, weekdays: [1, 2, 3, 4, 5] }],
+  }));
+  const daily: Habit = {
+    ...habit, schedules: [{ effectiveDate: habit.createdDate, weekdays: [0, 1, 2, 3, 4, 5, 6] }],
+  };
+  const plans = (habits: Habit[]) => buildReminderPlan(habits, "2026-10-27", "UTC");
+  await reconcileReminders(d.os, plans(routines), true);
+  const original = new Map(d.scheduled);
+  assert.equal(original.size, 60);
+  const overflow = plans([daily, ...routines]);
+  await assert.rejects(reconcileReminders(d.os, overflow, true), /60/);
+  assert.deepEqual(d.scheduled, original);
+  await reconcileReminders(d.os, overflow, true, Infinity);
+  assert.equal(d.scheduled.size, 61);
+  await reconcileReminders(d.os, overflow, false);
+  assert.equal(d.scheduled.size, 0);
+});
+test("the last free slot goes to a whole habit and retry fills freed slots", async () => {
+  const d = driver();
+  const plans = (habits: Habit[]) => buildReminderPlan(habits, "2026-10-27", "UTC");
+  const daily: Habit = {
+    ...habit, id: "daily", schedules: [{ effectiveDate: habit.createdDate, weekdays: [0, 1, 2, 3, 4, 5, 6] }],
+  };
+  const extra = { ...habit, id: "extra" };
+  await reconcileReminders(d.os, plans([habit]), true, 3);
+  await assert.rejects(reconcileReminders(d.os, plans([extra, daily, habit]), true, 3), /3 reminder slots/);
+  assert.deepEqual([...d.scheduled.keys()].sort(), plans([habit, daily]).map(p => p.id).sort());
+  await reconcileReminders(d.os, plans([extra, daily]), true, 3);
+  assert.deepEqual([...d.scheduled.keys()].sort(), plans([extra, daily]).map(p => p.id).sort());
+});
+test("a failed new reminder cannot wipe unrelated working reminders", async () => {
+  const d = driver();
+  const plan = buildReminderPlan([habit], "2026-10-27", "UTC");
+  await reconcileReminders(d.os, plan, true);
+  d.fail();
+  await assert.rejects(reconcileReminders(d.os, [
+    ...plan, { ...plan[0]!, id: "still:new:daily", habitId: "new" },
+  ], true), /unavailable/);
+  assert.equal(d.scheduled.size, 2);
+});
+test("a partially scheduled failure removes only that request and still tries later ones", async () => {
+  const d = driver();
+  const plans = buildReminderPlan([habit], "2026-10-27", "UTC");
+  const schedule = d.os.schedule;
+  d.os.schedule = async plan => {
+    await schedule(plan);
+    if (plan.id === plans[0]!.id) throw new Error("Rejected by device");
+  };
+  await assert.rejects(reconcileReminders(d.os, plans, true), /Retry/);
+  assert.deepEqual([...d.scheduled.keys()], [plans[1]!.id]);
 });
 test("time zone changes invalidate schedules and capacity overflow is explicit", async () => {
   const d = driver();

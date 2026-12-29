@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { View, Pressable } from "react-native";
 import { useRouter } from "expo-router";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -12,6 +12,7 @@ import {
   s,
 } from "../../components/ui";
 import { useScreenLayout } from "../../components/useScreenLayout";
+import { useCheckInUndo } from "../../components/useCheckInUndo";
 import { ProgressRing } from "../../components/ProgressRing";
 import { HabitRow } from "../../components/HabitRow";
 import { Disclosure } from "../../components/Disclosure";
@@ -19,7 +20,8 @@ import { StillMark } from "../../components/StillMark";
 import { useApp } from "../../state/AppProvider";
 import { useTheme } from "../../theme/ThemeProvider";
 import {
-  habitStats,
+  currentStreak,
+  indexCheckIns,
   isWeeklyGoalMet,
   pausedUntil,
   scheduleOn,
@@ -31,12 +33,14 @@ import { groupTodayHabits } from "../../domain/groups";
 import { formatDate, weekDates, parseDate } from "../../domain/dates";
 export default function Today() {
   const router = useRouter();
-  const { habits, completions, today, busy, setCompletion } = useApp();
+  const { habits, completions, today, busy, notificationStatus } = useApp();
+  const { toggle, undo } = useCheckInUndo();
   const { colors } = useTheme();
   const { wide, maxWidth, columnWidth, fontScale } = useScreenLayout();
   const [expandedDate, setExpandedDate] = useState<string | null>(null);
   const [goalsExpandedDate, setGoalsExpandedDate] = useState<string | null>(null);
-  const scheduled = todayHabits(habits, completions, today);
+  const index = useMemo(() => indexCheckIns(completions, today), [completions, today]);
+  const scheduled = useMemo(() => todayHabits(habits, index, today), [habits, index, today]);
   const daily = scheduled.filter(
     (habit) => scheduleOn(habit, today)?.weeklyTarget === undefined,
   );
@@ -44,13 +48,11 @@ export default function Today() {
     (habit) => scheduleOn(habit, today)?.weeklyTarget !== undefined,
   )).flatMap((group) => group.habits);
   const groups = groupTodayHabits(daily);
-  const done = new Set(
-    completions.filter((c) => c.date === today).map((c) => c.habitId),
-  );
+  const done = new Set(scheduled.filter(h => index.byHabit.get(h.id)?.has(today)).map(h => h.id));
   const dailyCompleted = daily.filter((habit) => done.has(habit.id)).length;
   const weeklyProgress = new Map(weekly.map((habit) => [
     habit.id,
-    weeklyGoalProgress(habit, completions, today),
+    weeklyGoalProgress(habit, index, today),
   ]));
   const goalsMet = weekly.filter((habit) =>
     isWeeklyGoalMet(weeklyProgress.get(habit.id)!) && !pausedUntil(habit, today),
@@ -73,14 +75,10 @@ export default function Today() {
         key={habit.id}
         habit={habit}
         completed={done.has(habit.id)}
-        streak={progress || resume ? undefined : habitStats(habit, completions, today).currentStreak}
+        streak={progress || resume ? undefined : currentStreak(habit, index, today)}
         subtitle={subtitle}
         disabled={busy}
-        onToggle={() =>
-          void setCompletion(habit.id, today, !done.has(habit.id)).catch(
-            () => undefined,
-          )
-        }
+        onToggle={() => toggle(habit.id, today, !done.has(habit.id))}
       />
     );
   }
@@ -281,7 +279,7 @@ export default function Today() {
     </View>
   );
   return (
-    <Screen contentContainerStyle={{ maxWidth, gap: 16, paddingTop: 16 }}>
+    <Screen footer={undo} contentContainerStyle={{ maxWidth, gap: 16, paddingTop: 16 }}>
       <View style={s.row}>
         <View style={{ flexDirection: "row", gap: 7, alignItems: "center" }}>
           <StillMark size={24} />
@@ -328,6 +326,16 @@ export default function Today() {
         <Txt size={26} weight="700" style={{ letterSpacing: -0.5 }}>
           Today
         </Txt>
+      )}
+      {notificationStatus.state === "error" && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityHint="Open reminder settings"
+          onPress={() => router.push("/(tabs)/settings")}
+          style={{ minHeight: 44, justifyContent: "center" }}
+        >
+          <Txt size={14} style={{ color: colors.danger }}>{notificationStatus.message}</Txt>
+        </Pressable>
       )}
       <View style={wide ? s.columns : { gap: 16 }}>
         {overview}

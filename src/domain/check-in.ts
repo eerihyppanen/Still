@@ -3,7 +3,7 @@ export async function saveCheckIn(
   feedback: () => Promise<void>,
   feedbackEnabled: boolean,
   complete: boolean,
-): Promise<void> {
+): Promise<boolean> {
   const changed = await save();
   if (changed && complete && feedbackEnabled) {
     try {
@@ -12,4 +12,5 @@ export async function saveCheckIn(
       /* Feedback must never undo a saved check-in. */
     }
   }
+  return changed && complete;
 }

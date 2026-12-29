@@ -35,6 +35,20 @@ function configureManifest(value) {
   app.$["android:dataExtractionRules"] = "@xml/still_data_extraction_rules";
   app.$["android:backupAgent"] = ".StillNoBackupAgent";
   app.$["android:fullBackupOnly"] = "true";
+  const provider = app.receiver?.find(receiver =>
+    receiver.$["android:name"]?.endsWith(".StillTodayProvider"),
+  );
+  if (provider) {
+    const filters = provider["intent-filter"] ??= [];
+    const existing = new Set(filters.flatMap(filter =>
+      (filter.action ?? []).map(action => action.$["android:name"]),
+    ));
+    const action = ["BOOT_COMPLETED", "MY_PACKAGE_REPLACED", "TIME_SET", "TIMEZONE_CHANGED"]
+      .map(name => "android.intent.action." + name)
+      .filter(name => !existing.has(name))
+      .map(name => ({ $: { "android:name": name } }));
+    if (action.length) filters.push({ action });
+  }
   return value;
 }
 function withOfflineAndroid(config) {
@@ -82,13 +96,88 @@ class StillNoBackupAgent : BackupAgent() {
         `app/src/main/java/${pkg.replaceAll(".", "/")}/StillTodayProvider.kt`,
         `package ${pkg}
 
+import android.annotation.SuppressLint
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import androidx.core.net.toUri
+import androidx.glance.appwidget.AppWidgetId
+import androidx.glance.appwidget.GlanceAppWidgetManager
 import expo.modules.widgets.ExpoWidgetsAppWidgetProvider
+import java.util.Calendar
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class StillTodayProvider : ExpoWidgetsAppWidgetProvider("StillToday") {
+  private val rollover = "${pkg}.WIDGET_ROLLOVER"
+
+  // Expo Widgets 58 exposes Peek.refresh with a Glance-restricted ID type.
+  // Resolve the ID through the public manager and isolate the cast here.
+  @SuppressLint("RestrictedApi")
+  private suspend fun refreshWidget(context: Context, manager: GlanceAppWidgetManager, id: Int) {
+    val widgetId = manager.getGlanceIdBy(id) as? AppWidgetId ?: return
+    glanceAppWidget.refresh(context, widgetId)
+  }
+
+  private fun scheduleMidnight(context: Context, enabled: Boolean) {
+    val alarm = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+    val pending = PendingIntent.getBroadcast(
+      context, 0, Intent(context, StillTodayProvider::class.java).setAction(rollover),
+      PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+    )
+    if (!enabled) {
+      alarm.cancel(pending)
+      return
+    }
+    val next = Calendar.getInstance().apply {
+      add(Calendar.DAY_OF_YEAR, 1)
+      set(Calendar.HOUR_OF_DAY, 0)
+      set(Calendar.MINUTE, 0)
+      set(Calendar.SECOND, 0)
+      set(Calendar.MILLISECOND, 0)
+    }
+    // Let Android batch the refresh. Never wake the phone just for a widget.
+    alarm.set(AlarmManager.RTC, next.timeInMillis, pending)
+  }
+
   override fun onReceive(context: Context, intent: Intent) {
+    when (intent.action) {
+      rollover, Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED,
+      Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED -> {
+        val ids = AppWidgetManager.getInstance(context)
+          .getAppWidgetIds(ComponentName(context, StillTodayProvider::class.java))
+        scheduleMidnight(context, ids.isNotEmpty())
+        if (ids.isNotEmpty()) {
+          // Use the same explicit refresh as Expo's snapshot update. A normal
+          // Glance update can reuse the previous layout during an active session.
+          val pending = goAsync()
+          CoroutineScope(Dispatchers.Default).launch {
+            try {
+              val app = context.applicationContext
+              val widgets = GlanceAppWidgetManager(app)
+              for (id in ids) {
+                try {
+                  refreshWidget(app, widgets, id)
+                } catch (error: Exception) {
+                  Log.w("StillToday", "Could not refresh the widget", error)
+                }
+              }
+            } finally {
+              pending.finish()
+            }
+          }
+        }
+        return
+      }
+      AppWidgetManager.ACTION_APPWIDGET_ENABLED, AppWidgetManager.ACTION_APPWIDGET_UPDATE ->
+        scheduleMidnight(context, true)
+      AppWidgetManager.ACTION_APPWIDGET_DISABLED -> scheduleMidnight(context, false)
+    }
     if (intent.action == "expo.modules.widgets.ACTION_WIDGET_INTERACTION" &&
         intent.getStringExtra("expo.modules.widgets.extra.SOURCE") == "StillToday" &&
         intent.getStringExtra("expo.modules.widgets.extra.TARGET") == "open-still") {

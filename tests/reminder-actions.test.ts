@@ -6,7 +6,7 @@ import {
   snoozeIsCurrent,
   SNOOZE_PREFIX,
   type ReminderActionDriver,
-  reconcileSnoozes,
+  reconcileNotificationTray,
 } from "../src/notifications/actions";
 import type { Habit, Snapshot } from "../src/domain/models";
 import { dateKey } from "../src/domain/dates";
@@ -177,13 +177,13 @@ test("a recurring reminder delivered after midnight retains the last scheduled o
   };
   assert.equal(parseReminderResponse(weekly)?.date, "2026-10-30");
 });
-test("in-app completion or disabling clears delivered snoozes without touching unrelated notifications", async () => {
+test("in-app completion clears the same day's regular alert and snooze only", async () => {
   const d = setup();
   d.snapshot.completions.push({ habitId: "h", date: "2026-10-30" });
   const cancelled: string[] = [],
     dismissed: string[] = [];
   const data = { habitId: "h", date: "2026-10-30", reminderTime: "09:00" };
-  await reconcileSnoozes(
+  await reconcileNotificationTray(
     {
       scheduled: async () => [
         { id: `${SNOOZE_PREFIX}h:2026-10-30`, data },
@@ -192,6 +192,9 @@ test("in-app completion or disabling clears delivered snoozes without touching u
       presented: async () => [
         { id: `${SNOOZE_PREFIX}h:2026-10-30`, data },
         { id: "still:h:daily", data },
+        { id: "still:h:2", data: { ...data, date: "2026-10-29" } },
+        { id: "still:other:daily", data: { ...data, habitId: "other" } },
+        { id: "still-test-reminder", data },
       ],
       cancel: async (id) => {
         cancelled.push(id);
@@ -204,7 +207,25 @@ test("in-app completion or disabling clears delivered snoozes without touching u
     "2026-10-30",
   );
   assert.deepEqual(cancelled, [`${SNOOZE_PREFIX}h:2026-10-30`]);
-  assert.deepEqual(dismissed, [`${SNOOZE_PREFIX}h:2026-10-30`]);
+  assert.deepEqual(dismissed, [`${SNOOZE_PREFIX}h:2026-10-30`, "still:h:daily"]);
+});
+
+test("delivered recurring alerts use the original local day and ignore unrelated check-ins", async () => {
+  const d = setup();
+  d.snapshot.completions.push({ habitId: "h", date: "2026-10-30" });
+  const dismissed: string[] = [];
+  const data = { habitId: "h", reminderTime: "23:55", timeZone: "Europe/Helsinki" };
+  await reconcileNotificationTray({
+    scheduled: async () => [],
+    presented: async () => [
+      { id: "still:h:daily", data, deliveredAt: Date.parse("2026-10-30T22:02:00Z") },
+      { id: "still:h:resume", data: { ...data, occurrenceDate: "2026-10-29" } },
+      { id: "still:h:before-pause:2026-10-30", data: { ...data, occurrenceDate: "2026-10-30" } },
+    ],
+    cancel: async () => assert.fail(),
+    dismiss: async id => { dismissed.push(id); },
+  }, d.snapshot, "2026-10-31");
+  assert.deepEqual(dismissed, ["still:h:daily", "still:h:before-pause:2026-10-30"]);
 });
 
 test("Done is idempotent and removes snoozes only after the completion saves", async () => {

@@ -1,5 +1,5 @@
 import type { Completion, DateKey, Habit } from "./models";
-import { calendarProgress, isScheduled, summarize, weeklyGoalProgress } from "./habits";
+import { calendarProgress, indexCheckIns, isScheduled, summarize, weeklyGoalProgress } from "./habits";
 import { weekDates } from "./dates";
 export function dailyProgress(
   habits: Habit[],
@@ -11,14 +11,12 @@ export function dailyProgress(
 }
 export function todayHabits(
   habits: Habit[],
-  records: Completion[],
+  records: Completion[] | ReturnType<typeof indexCheckIns>,
   today: DateKey,
 ): Habit[] {
-  const doneToday = new Set(
-    records.filter((record) => record.date === today).map((record) => record.habitId),
-  );
+  const index = Array.isArray(records) ? indexCheckIns(records, today) : records;
   return habits.filter(
-    (habit) => !habit.archived && (doneToday.has(habit.id) || isScheduled(habit, today)),
+    (habit) => !habit.archived && (index.byHabit.get(habit.id)?.has(today) || isScheduled(habit, today)),
   );
 }
 
@@ -28,9 +26,10 @@ export function weeklyRecap(
   today: DateKey,
 ) {
   const dates = weekDates(today).filter((date) => date <= today);
-  const total = summarize(habits, records, dates, today);
+  const thisWeek = records.filter(record => record.date >= dates[0]! && record.date <= today);
+  const total = summarize(habits, thisWeek, dates, today);
   const mostConsistent = habits
-    .map((habit) => ({ habit, ...summarize([habit], records, dates, today) }))
+    .map((habit) => ({ habit, ...summarize([habit], thisWeek, dates, today) }))
     .filter((result) => result.completed > 0)
     .sort(
       (a, b) =>
@@ -40,7 +39,7 @@ export function weeklyRecap(
     )[0];
   const missedDays = dailyProgress(
     habits,
-    records,
+    thisWeek,
     dates.slice(0, -1),
     today,
   ).filter((day) => day.completed < day.scheduled);
@@ -60,7 +59,7 @@ export function weeklyRecap(
     : [];
   const weeklyGoals = habits
     .filter((habit) => habit.schedules.some((schedule) => schedule.weeklyTarget !== undefined))
-    .map((habit) => ({ habit, ...weeklyGoalProgress(habit, records, today) }))
+    .map((habit) => ({ habit, ...weeklyGoalProgress(habit, thisWeek, today) }))
     .filter((goal) => goal.target > 0);
   return { dates, total, mostConsistent, hardestDays, weeklyGoals };
 }
