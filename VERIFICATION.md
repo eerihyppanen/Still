@@ -1,6 +1,13 @@
 # Verification record
 
-October 27–December 29, 2026.
+October 27–December 30, 2026.
+
+## Reminder recovery — December 30, 2026
+
+- TypeScript, Expo lint and 136 tests passed with `npm run check`. All 68 calendar and reminder tests passed in each of Helsinki, New York, Kolkata and Honolulu.
+- At the iOS limit of 60 slots, an early weekday check-in left 55 repeating alerts and one dated alert. Still reserved the other four slots for that habit. Undo restored the original 60 alerts, including all five weekdays, even with an extra daily habit first in the list. Retrying preserved the same schedule.
+- A simulated cancellation failure during a time zone change left the affected alert in place while the others updated. A retry corrected the remaining alert. Failed cleanup of a partially scheduled request also allowed later alerts to proceed.
+- Tests ran Still’s sync code against an in-memory notification store. A failed dismissal left future habit reminders, snoozes and test notifications canceled after switching reminders off. A failed cancellation left only the affected request pending and surfaced a retry error. These checks simulated device errors. No new native build or physical-device test was run for this follow-up.
 
 ## Reminder and check-in changes — December 29, 2026
 

@@ -16,6 +16,8 @@ export interface ReminderPlan {
   hour: number;
   minute: number;
   weekday: number | null;
+  // A dated iOS reminder temporarily stands in for these recurring requests.
+  replaces?: string[];
   occurrenceDate?: string;
   startsOn?: string;
   signature: string;
@@ -82,6 +84,11 @@ export function buildReminderPlan(
       if (!firstReminderDate || firstReminderDate < nextMonday)
         firstReminderDate = nextMonday;
     }
+    const days =
+      schedule.weeklyTarget !== undefined || schedule.weekdays.length === 7
+        ? [null]
+        : [...schedule.weekdays].sort((a, b) => a - b).map((day) => day + 1);
+    const recurringId = (weekday: number | null) => `still:${habit.id}:${weekday ?? "daily"}`;
     // Use a dated alert when the platform cannot delay a recurring reminder.
     if (firstReminderDate && !canDeferRecurring) {
       for (let offset = 0; offset < 7; offset++) {
@@ -89,6 +96,7 @@ export function buildReminderPlan(
         if (isScheduled(habit, occurrenceDate))
           return [...beforePause, {
             id: `still:${habit.id}:resume`,
+            replaces: days.map(recurringId),
             habitId: habit.id,
             title, body, weekday: null, hour, minute, occurrenceDate,
             signature: JSON.stringify(["resume-v1", title, body, occurrenceDate, hour, minute, timeZone]),
@@ -96,12 +104,8 @@ export function buildReminderPlan(
       }
       return beforePause;
     }
-    const days =
-      schedule.weeklyTarget !== undefined || schedule.weekdays.length === 7
-        ? [null]
-        : [...schedule.weekdays].sort((a, b) => a - b).map((day) => day + 1);
     return beforePause.concat(days.map((weekday) => {
-      const id = `still:${habit.id}:${weekday ?? "daily"}`;
+      const id = recurringId(weekday);
       return {
         id,
         habitId: habit.id,
@@ -125,6 +129,37 @@ export function buildReminderPlan(
     }));
   });
 }
+function slotCount(plans: ReminderPlan[]) {
+  return plans.reduce((count, plan) => count + (plan.replaces?.length || 1), 0);
+}
+
+function fitReminders(plans: ReminderPlan[], scheduled: Map<string, string>, limit: number) {
+  // Keep the reservation in both directions across a temporary iOS deferral.
+  // Group by habit so an existing :resume never turns into a partial week.
+  const reserved = new Map<string, ReminderPlan[]>();
+  const additions = new Map<string, ReminderPlan[]>();
+  for (const plan of plans) {
+    const existing = scheduled.has(plan.id) ||
+      plan.replaces?.some(id => scheduled.has(id)) ||
+      (!plan.occurrenceDate && scheduled.has(`still:${plan.habitId}:resume`));
+    const groups = existing ? reserved : additions;
+    const group = groups.get(plan.habitId) ?? [];
+    group.push(plan);
+    groups.set(plan.habitId, group);
+  }
+  // Older schedules may already have lent out a weekday slot. Restore whole
+  // multi-day reservations before single alerts in that case.
+  const existing = [...reserved.values()].sort((a, b) => slotCount(b) - slotCount(a));
+  const wanted: ReminderPlan[] = [];
+  for (const group of [...existing, ...additions.values()]) {
+    const needed = slotCount(group);
+    if (needed > limit) continue;
+    wanted.push(...group);
+    limit -= needed;
+  }
+  return wanted;
+}
+
 export async function reconcileReminders(
   driver: ReminderDriver,
   desired: ReminderPlan[],
@@ -134,40 +169,40 @@ export async function reconcileReminders(
   const existing = (await driver.list()).filter((item) =>
     item.id.startsWith("still:"),
   );
-  let wanted = enabled ? desired : [];
-  const overflow = wanted.length > limit;
+  const plans = enabled ? desired : [];
+  const overflow = slotCount(plans) > limit;
   const scheduled = new Map(existing.map(item => [item.id, item.signature]));
-  if (overflow) {
-    // Keep working slots first, including edits that replace the same identifier.
-    // Allocate spare slots in whole groups so a new habit gets all of its weekdays.
-    const additions = new Map<string, ReminderPlan[]>();
-    wanted = desired.filter(plan => {
-      if (scheduled.has(plan.id)) return true;
-      const group = additions.get(plan.habitId) ?? [];
-      group.push(plan);
-      additions.set(plan.habitId, group);
-      return false;
-    }).slice(0, limit);
-    for (const group of additions.values())
-      if (wanted.length + group.length <= limit) wanted.push(...group);
-  }
+  const wanted = overflow ? fitReminders(plans, scheduled, limit) : plans;
   const byId = new Map(wanted.map((item) => [item.id, item]));
-  for (const item of existing)
-    if (item.signature !== byId.get(item.id)?.signature)
-      await driver.cancel(item.id);
   let failed = false;
+  for (const item of existing) {
+    if (item.signature === byId.get(item.id)?.signature) continue;
+    try {
+      await driver.cancel(item.id);
+      scheduled.delete(item.id);
+    } catch {
+      // Leave this ID occupied until retry. Other cancellations and replacements can proceed.
+      failed = true;
+    }
+  }
   for (const plan of wanted) {
-    if (scheduled.get(plan.id) === plan.signature) continue;
+    if (scheduled.has(plan.id)) continue;
     try {
       await driver.schedule(plan);
     } catch {
       // Some drivers can enqueue a request before reporting failure.
       failed = true;
-      await driver.cancel(plan.id);
+      try {
+        await driver.cancel(plan.id);
+      } catch {
+        // The scheduling failure already requires a retry.
+      }
     }
   }
   if (failed)
-    throw new Error("Some reminders are unavailable. Retry in Settings.");
+    throw new Error(enabled
+      ? "Some reminders are unavailable. Retry in Settings."
+      : "Some reminders could not be canceled. Retry in Settings.");
   if (overflow)
     throw new Error(
       `Only ${limit} reminder slots are available. Some reminders could not be set. Choose fewer days or turn off a reminder.`,

@@ -185,23 +185,39 @@ export async function reconcileNotificationTray(
   snapshot: Snapshot,
   today: string,
 ): Promise<void> {
-  for (const item of await driver.scheduled())
-    if (
-      item.id.startsWith(SNOOZE_PREFIX) &&
-      !snoozeIsCurrent(item.data, snapshot, today)
-    )
+  let cancelFailed = false;
+  for (const item of await driver.scheduled().catch(() => {
+    cancelFailed = true;
+    return [];
+  })) {
+    if (!item.id.startsWith(SNOOZE_PREFIX) || snoozeIsCurrent(item.data, snapshot, today)) continue;
+    try {
       await driver.cancel(item.id);
-  for (const item of await driver.presented()) {
-    if (item.id.startsWith(SNOOZE_PREFIX)) {
-      if (!snoozeIsCurrent(item.data, snapshot, today)) await driver.dismiss(item.id);
-      continue;
+    } catch {
+      cancelFailed = true;
     }
-    const { habitId } = item.data;
-    if (typeof habitId !== "string" || !item.id.startsWith(`still:${habitId}:`)) continue;
-    const date = reminderDate(item.data, item.deliveredAt);
-    if (date && snapshot.completions.some(c => c.habitId === habitId && c.date === date))
-      await driver.dismiss(item.id);
   }
+  let dismissFailed = false;
+  for (const item of await driver.presented().catch(() => {
+    dismissFailed = true;
+    return [];
+  })) {
+    if (item.id.startsWith(SNOOZE_PREFIX)) {
+      if (snoozeIsCurrent(item.data, snapshot, today)) continue;
+    } else {
+      const { habitId } = item.data;
+      if (typeof habitId !== "string" || !item.id.startsWith(`still:${habitId}:`)) continue;
+      const date = reminderDate(item.data, item.deliveredAt);
+      if (!date || !snapshot.completions.some(c => c.habitId === habitId && c.date === date)) continue;
+    }
+    try {
+      await driver.dismiss(item.id);
+    } catch {
+      dismissFailed = true;
+    }
+  }
+  if (cancelFailed) throw new Error("Some snoozes could not be canceled. Retry in Settings.");
+  if (dismissFailed) throw new Error("Some delivered notifications could not be cleared. Retry in Settings.");
 }
 export async function runReminderAction(
   action: ReminderAction,

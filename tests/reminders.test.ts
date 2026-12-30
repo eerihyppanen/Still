@@ -319,6 +319,49 @@ test("overflow protects existing alerts, even if a new habit is ordered first", 
   await reconcileReminders(d.os, overflow, false);
   assert.equal(d.scheduled.size, 0);
 });
+test("iOS keeps all five weekdays through a full-capacity check-in, Undo and retry", async () => {
+  const { os, scheduled } = driver();
+  const today = "2026-10-26";
+  const early = new Date(2026, 9, 26, 8);
+  const routines = Array.from({ length: 12 }, (_, i): Habit => ({
+    ...habit, id: String(i),
+    schedules: [{ effectiveDate: today, weekdays: [1, 2, 3, 4, 5] }],
+  }));
+  const daily: Habit = {
+    ...habit, id: "extra", schedules: [{ effectiveDate: today, weekdays: [0, 1, 2, 3, 4, 5, 6] }],
+  };
+  const plans = (habits: Habit[], completions: Completion[] = []) =>
+    buildReminderPlan(habits, today, "UTC", completions, false, early);
+  await reconcileReminders(os, plans(routines), true);
+  const original = new Map(scheduled);
+  assert.equal(original.size, 60);
+  const all = [daily, ...routines];
+  const checked = plans(all, [{ habitId: "11", date: today }]);
+  // The extra daily habit must never take a slot needed to restore the five weekdays.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await assert.rejects(reconcileReminders(os, checked, true), /60/);
+    assert.ok(scheduled.has("still:11:resume"));
+    assert.equal(scheduled.size, 56);
+    assert.ok(!scheduled.has("still:extra:daily"));
+  }
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await assert.rejects(reconcileReminders(os, plans(all), true), /60/);
+    assert.deepEqual(scheduled, original);
+  }
+});
+test("Undo can recover an older schedule that already lent out a deferred weekday slot", async () => {
+  const { os, scheduled } = driver();
+  const today = "2026-10-26";
+  const daily: Habit = {
+    ...habit, id: "extra", schedules: [{ effectiveDate: today, weekdays: [0, 1, 2, 3, 4, 5, 6] }],
+  };
+  // The old policy filled one of h's two slots with an unrelated daily alert.
+  scheduled.set("still:h:resume", { id: "still:h:resume", signature: "temporary" });
+  scheduled.set("still:extra:daily", { id: "still:extra:daily", signature: "daily" });
+  const plans = buildReminderPlan([daily, habit], today, "UTC");
+  await assert.rejects(reconcileReminders(os, plans, true, 2), /2 reminder slots/);
+  assert.deepEqual([...scheduled.keys()].sort(), ["still:h:2", "still:h:4"]);
+});
 test("the last free slot goes to a whole habit and retry fills freed slots", async () => {
   const d = driver();
   const plans = (habits: Habit[]) => buildReminderPlan(habits, "2026-10-27", "UTC");
@@ -331,6 +374,39 @@ test("the last free slot goes to a whole habit and retry fills freed slots", asy
   assert.deepEqual([...d.scheduled.keys()].sort(), plans([habit, daily]).map(p => p.id).sort());
   await reconcileReminders(d.os, plans([extra, daily]), true, 3);
   assert.deepEqual([...d.scheduled.keys()].sort(), plans([extra, daily]).map(p => p.id).sort());
+});
+test("one failed cancellation during a time zone change does not strand other alerts", async () => {
+  const { os, scheduled } = driver();
+  const routines = [habit, { ...habit, id: "another" }];
+  const original = buildReminderPlan(routines, "2026-10-27", "Europe/Helsinki");
+  const updated = buildReminderPlan(routines, "2026-10-27", "America/New_York");
+  await reconcileReminders(os, original, true);
+  const cancel = os.cancel;
+  os.cancel = async id => {
+    if (id === "still:h:4") throw new Error("Cannot cancel");
+    await cancel(id);
+  };
+  await assert.rejects(reconcileReminders(os, updated, true));
+  assert.equal(scheduled.size, 4);
+  for (const plan of updated) {
+    const expected = plan.id === "still:h:4" ? original[1]! : plan;
+    assert.equal(scheduled.get(plan.id)?.signature, expected.signature);
+  }
+  os.cancel = cancel;
+  await reconcileReminders(os, updated, true);
+  assert.equal(scheduled.get("still:h:4")?.signature, updated[1]!.signature);
+});
+test("failure to clean up a rejected request does not block later schedules", async () => {
+  const { os, scheduled } = driver();
+  const plans = buildReminderPlan([habit], "2026-10-27", "UTC");
+  const schedule = os.schedule;
+  os.schedule = async plan => {
+    if (plan.id === "still:h:2") throw new Error("Cannot schedule");
+    await schedule(plan);
+  };
+  os.cancel = async () => { throw new Error("Cannot cancel"); };
+  await assert.rejects(reconcileReminders(os, plans, true));
+  assert.deepEqual([...scheduled.keys()], ["still:h:4"]);
 });
 test("a failed new reminder cannot wipe unrelated working reminders", async () => {
   const d = driver();
