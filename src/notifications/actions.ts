@@ -100,8 +100,23 @@ export function parseReminderResponse(value: unknown): ReminderAction | null {
     !Number.isFinite(notification.date)
   )
     return null;
-  const delivered = new Date(notification.date);
-  if (!Number.isFinite(delivered.getTime())) return null;
+  const date = reminderDate(data, notification.date);
+  if (!date) return null;
+  return {
+    action,
+    habitId,
+    date,
+    notificationId: request.identifier,
+    receipt: `${request.identifier}|${notification.date}|${action}`,
+    reminderTime:
+      typeof data.reminderTime === "string" ? data.reminderTime : undefined,
+  };
+}
+
+function reminderDate(data: RecordValue, deliveredAt?: number): string | null {
+  const delivered = new Date(deliveredAt ?? NaN);
+  if (typeof data.occurrenceDate !== "string" && !Number.isFinite(delivered.getTime()))
+    return typeof data.date === "string" ? data.date : null;
   let date =
     typeof data.occurrenceDate === "string"
       ? data.occurrenceDate
@@ -131,15 +146,7 @@ export function parseReminderResponse(value: unknown): ReminderAction | null {
   } catch {
     return null;
   }
-  return {
-    action,
-    habitId,
-    date,
-    notificationId: request.identifier,
-    receipt: `${request.identifier}|${notification.date}|${action}`,
-    reminderTime:
-      typeof data.reminderTime === "string" ? data.reminderTime : undefined,
-  };
+  return date;
 }
 export function snoozeIsCurrent(
   data: RecordValue,
@@ -166,8 +173,9 @@ export function snoozeIsCurrent(
 interface SnoozeRecord {
   id: string;
   data: Record<string, unknown>;
+  deliveredAt?: number;
 }
-export async function reconcileSnoozes(
+export async function reconcileNotificationTray(
   driver: {
     scheduled(): Promise<SnoozeRecord[]>;
     presented(): Promise<SnoozeRecord[]>;
@@ -177,18 +185,39 @@ export async function reconcileSnoozes(
   snapshot: Snapshot,
   today: string,
 ): Promise<void> {
-  for (const item of await driver.scheduled())
-    if (
-      item.id.startsWith(SNOOZE_PREFIX) &&
-      !snoozeIsCurrent(item.data, snapshot, today)
-    )
+  let cancelFailed = false;
+  for (const item of await driver.scheduled().catch(() => {
+    cancelFailed = true;
+    return [];
+  })) {
+    if (!item.id.startsWith(SNOOZE_PREFIX) || snoozeIsCurrent(item.data, snapshot, today)) continue;
+    try {
       await driver.cancel(item.id);
-  for (const item of await driver.presented())
-    if (
-      item.id.startsWith(SNOOZE_PREFIX) &&
-      !snoozeIsCurrent(item.data, snapshot, today)
-    )
+    } catch {
+      cancelFailed = true;
+    }
+  }
+  let dismissFailed = false;
+  for (const item of await driver.presented().catch(() => {
+    dismissFailed = true;
+    return [];
+  })) {
+    if (item.id.startsWith(SNOOZE_PREFIX)) {
+      if (snoozeIsCurrent(item.data, snapshot, today)) continue;
+    } else {
+      const { habitId } = item.data;
+      if (typeof habitId !== "string" || !item.id.startsWith(`still:${habitId}:`)) continue;
+      const date = reminderDate(item.data, item.deliveredAt);
+      if (!date || !snapshot.completions.some(c => c.habitId === habitId && c.date === date)) continue;
+    }
+    try {
       await driver.dismiss(item.id);
+    } catch {
+      dismissFailed = true;
+    }
+  }
+  if (cancelFailed) throw new Error("Some snoozes could not be canceled. Retry in Settings.");
+  if (dismissFailed) throw new Error("Some delivered notifications could not be cleared. Retry in Settings.");
 }
 export async function runReminderAction(
   action: ReminderAction,

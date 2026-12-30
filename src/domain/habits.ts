@@ -1,5 +1,5 @@
 import type { Completion, DateKey, Habit, HabitDraft, Weekday } from "./models";
-import { datesBetween, parseDate, weekDates } from "./dates";
+import { addDays, datesBetween, parseDate, weekDates } from "./dates";
 import { isHabitEmoji } from "./emoji";
 import { isTimeOfDay } from "./groups";
 
@@ -30,20 +30,47 @@ export function isScheduled(habit: Habit, date: DateKey): boolean {
     schedule.weekdays.includes(parseDate(date).getDay() as Weekday)
   );
 }
+export function indexCheckIns(records: Completion[], today: DateKey) {
+  const byHabit = new Map<string, Set<DateKey>>();
+  for (const { habitId, date } of records) {
+    if (date > today) continue;
+    const dates = byHabit.get(habitId) ?? new Set<DateKey>();
+    dates.add(date);
+    byHabit.set(habitId, dates);
+  }
+  return { byHabit, through: today };
+}
+
+type CheckIns = Completion[] | ReturnType<typeof indexCheckIns>;
 export function completionSet(
-  records: Completion[],
+  records: CheckIns,
   habitId: string,
   today: DateKey,
 ) {
+  if (!Array.isArray(records)) {
+    const dates = records.byHabit.get(habitId) ?? new Set<DateKey>();
+    return records.through <= today ? dates : new Set([...dates].filter(day => day <= today));
+  }
   return new Set(
     records
       .filter((value) => value.habitId === habitId && value.date <= today)
       .map((value) => value.date),
   );
 }
+// Today only needs the active run. Stop as soon as a missed day breaks it.
+export function currentStreak(habit: Habit, records: CheckIns, today: DateKey) {
+  const completed = completionSet(records, habit.id, today);
+  let count = 0;
+  for (let day = today; day >= habit.createdDate; day = addDays(day, -1)) {
+    if (scheduleOn(habit, day)?.weeklyTarget !== undefined) break;
+    if (completed.has(day)) count++;
+    else if (day !== today && isScheduled(habit, day)) break;
+  }
+  return count;
+}
 export function habitStats(
   habit: Habit,
-  records: Completion[],
+  records: CheckIns,
   today: DateKey,
 ) {
   const completed = completionSet(records, habit.id, today);
@@ -129,7 +156,7 @@ export function summarize(
 }
 export function weeklyGoalProgress(
   habit: Habit,
-  records: Completion[],
+  records: CheckIns,
   today: DateKey,
 ) {
   if (habit.createdDate > today) return { completed: 0, target: 0 };

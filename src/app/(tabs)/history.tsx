@@ -4,6 +4,7 @@ import { View } from "react-native";
 import { Button, Empty, Heading, Screen, Section, s } from "../../components/ui";
 import { CalendarHistory } from "../../components/CalendarHistory";
 import { useScreenLayout } from "../../components/useScreenLayout";
+import { useCheckInUndo } from "../../components/useCheckInUndo";
 import { Statistics } from "../../components/Statistics";
 import { WeeklyRecap } from "../../components/WeeklyRecap";
 import { useApp } from "../../state/AppProvider";
@@ -22,6 +23,7 @@ export default function History() {
   }>();
   const activeView = view === "insights" ? "insights" : "calendar";
   const { maxWidth, wide } = useScreenLayout();
+  const { toggle, undo } = useCheckInUndo();
   let selected = today;
   try {
     if (date) {
@@ -42,7 +44,7 @@ export default function History() {
     />
   );
   return (
-    <Screen contentContainerStyle={{ maxWidth }}>
+    <Screen footer={undo} contentContainerStyle={{ maxWidth }}>
       <Heading
         title="History"
         action={wide && switcher ? <View style={{ width: 320 }}>{switcher}</View> : undefined}
@@ -66,6 +68,7 @@ export default function History() {
             style={{ display: activeView === "calendar" ? "flex" : "none" }}
           >
             <CalendarHistory
+              onToggle={toggle}
               wide={wide}
               selectedDate={selected}
               habits={habits}

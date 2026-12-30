@@ -6,15 +6,24 @@ import {
   paddingAll,
 } from "@expo/ui/jetpack-compose/modifiers";
 import { createWidget, type WidgetEnvironment } from "expo-widgets";
-import type { TodayWidgetSnapshot } from "./snapshot";
+import type { buildWidgetWeeks } from "./snapshot";
+
+type WidgetProps = { weeks: ReturnType<typeof buildWidgetWeeks> };
 
 function TodayWidget(
-  props: TodayWidgetSnapshot,
+  props: WidgetProps,
   environment: WidgetEnvironment,
 ) {
   "widget";
   const dark = environment.colorScheme === "dark";
   const text = dark ? "#F1EDFF" : "#26213C";
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const date = `${now.getFullYear()}-${month}-${String(now.getDate()).padStart(2, "0")}`;
+  const week = props.weeks?.findLast(item => item.monday <= date);
+  const current = week?.days[(now.getDay() + 6) % 7];
+  const day = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][now.getDay()];
+  const monthName = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][now.getMonth()];
   return (
     <Column
       modifiers={[
@@ -25,24 +34,21 @@ function TodayWidget(
       ]}
     >
       <Text style={{ fontSize: 18, fontWeight: "bold" }} color={text}>
-        still · {props.dateLabel}
+        still · {day}, {monthName} {now.getDate()}
       </Text>
       <Text style={{ fontSize: 14 }} color={text}>
-        {props.progress}
+        {current?.progress ?? "Open Still to refresh"}
       </Text>
-      {props.rows.map((row, index) => (
+      {(current?.rows ?? []).map((row, index) => (
         <Text key={index} style={{ fontSize: 13 }} maxLines={1} color={text}>
           {row}
         </Text>
       ))}
-      {props.more ? (
+      {current?.more ? (
         <Text style={{ fontSize: 12 }} color={text}>
-          {props.more}
+          {current.more}
         </Text>
       ) : null}
-      <Text style={{ fontSize: 11 }} color={text}>
-        Open Still to refresh this view
-      </Text>
       <Button
         colors={{ containerColor: "#6B56BB", contentColor: "#FFFFFF" }}
         {...{ target: "open-still" }}
@@ -52,9 +58,4 @@ function TodayWidget(
     </Column>
   );
 }
-export default createWidget<TodayWidgetSnapshot>("StillToday", TodayWidget, {
-  dateLabel: "Open to refresh",
-  progress: "Your habits, on this device",
-  rows: [],
-  more: "",
-});
+export default createWidget<WidgetProps>("StillToday", TodayWidget, { weeks: [] });

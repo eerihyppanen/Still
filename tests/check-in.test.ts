@@ -2,6 +2,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { saveCheckIn } from "../src/domain/check-in";
 
+test("only a newly saved check-in offers undo, even with vibration off", async () => {
+  for (const [changed, complete, expected] of [
+    [true, true, true], [false, true, false], [true, false, false],
+  ] as const) {
+    const offered = await saveCheckIn(async () => changed, async () => {}, false, complete);
+    assert.equal(offered, expected);
+  }
+});
+
 test("vibration follows a successful new completion", async () => {
   const events: string[] = [];
   await saveCheckIn(

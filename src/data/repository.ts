@@ -40,6 +40,33 @@ export class HabitRepository {
   initialize() {
     return this.serial(() => migrate(this.db));
   }
+  // Only recurring IDs temporarily represented by dated iOS notifications.
+  loadReminderReservations(): Promise<string[]> {
+    return this.serial(async () => {
+      const row = await this.db.getFirstAsync<{ value: string }>(
+        "SELECT value FROM settings WHERE key='deferredReminderSlots'",
+      );
+      if (!row) return [];
+      try {
+        const ids: unknown = JSON.parse(row.value);
+        return Array.isArray(ids) ? ids.filter(id => typeof id === "string") : [];
+      } catch {
+        return [];
+      }
+    });
+  }
+  saveReminderReservations(ids: string[]): Promise<void> {
+    return this.serial(async () => {
+      if (ids.length) {
+        await this.db.runAsync(
+          "INSERT INTO settings(key,value) VALUES ('deferredReminderSlots',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+          JSON.stringify(ids),
+        );
+      } else {
+        await this.db.runAsync("DELETE FROM settings WHERE key='deferredReminderSlots'");
+      }
+    });
+  }
   snoozeDeadline(receipt: string, proposed: number): Promise<number> {
     return this.serial(() =>
       this.transaction(async () => {

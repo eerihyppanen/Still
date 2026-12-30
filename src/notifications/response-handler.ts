@@ -64,6 +64,7 @@ export function handleReminderResponse(response: unknown): Promise<boolean> {
           if (fireAt <= Date.now()) return;
           const scheduled = await n.getAllScheduledNotificationsAsync();
           if (
+            Platform.OS === "ios" &&
             scheduled.filter((item) => item.identifier !== plan.id).length >= 63
           )
             throw new Error(

@@ -10,6 +10,7 @@ import { formatDate, monthDates, parseDate, shiftMonth } from "../domain/dates";
 import type { Completion, DateKey, Habit } from "../domain/models";
 
 export function CalendarHistory({
+  onToggle,
   wide = false,
   habits,
   records,
@@ -19,6 +20,7 @@ export function CalendarHistory({
   onDateChange,
 }: {
   wide?: boolean;
+  onToggle: (id: string, date: DateKey, complete: boolean) => void;
   habits: Habit[];
   records: Completion[];
   today: DateKey;
@@ -204,11 +206,7 @@ export function CalendarHistory({
               ? "Weekly goal"
               : habit.archived ? "Archived habit" : undefined}
             disabled={app.busy}
-            onToggle={() =>
-              void app
-                .setCompletion(habit.id, selected, !done.has(habit.id))
-                .catch(() => undefined)
-            }
+            onToggle={() => onToggle(habit.id, selected, !done.has(habit.id))}
           />
         ))
       )}

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildWidgetSnapshot } from "../src/widgets/snapshot";
+import { buildWidgetSnapshot, buildWidgetWeeks } from "../src/widgets/snapshot";
+import { addDays, parseDate } from "../src/domain/dates";
 import type { Habit, Snapshot } from "../src/domain/models";
 
 const habit = (id: string, timeOfDay?: Habit["timeOfDay"]): Habit => ({
@@ -27,6 +28,30 @@ test("widget has a visible calendar date and an honest empty state", () => {
   assert.match(value.dateLabel, /30/);
   assert.equal(value.progress, "No habits planned");
   assert.deepEqual(value.rows, []);
+});
+
+test("widget day changes reset weekly goals, respect long pauses and repeat until the next app visit", () => {
+  const goal = {
+    ...habit("gym"),
+    schedules: [{ effectiveDate: "2026-10-29", weekdays: [], weeklyTarget: 1 }],
+  };
+  const paused = {
+    ...habit("rest"),
+    periods: [{ startDate: "2027-01-08", endDate: null }],
+  };
+  const data = {
+    ...snapshot, habits: [habit("read"), goal, paused],
+    completions: [{ habitId: "gym", date: "2026-10-30" }],
+  };
+  const weeks = buildWidgetWeeks(data, "2026-10-30");
+  assert.ok(weeks.length <= 4, "skip long runs of identical weeks");
+  for (let i = -1; i < 110; i++) {
+    const date = addDays("2026-10-30", i);
+    const week = weeks.findLast(w => w.monday <= date)!;
+    const entry = week.days[(parseDate(date).getDay() + 6) % 7];
+    const { rows, more, progress } = buildWidgetSnapshot(data, date);
+    assert.deepEqual(entry, { rows, more, progress }, date);
+  }
 });
 test("widget uses scheduled active habits, real completions and group order", () => {
   const value = buildWidgetSnapshot(

@@ -4,7 +4,7 @@ import { Card, Txt } from "./ui";
 import { ProgressChart } from "./ProgressChart";
 import { useApp } from "../state/AppProvider";
 import { dailyProgress } from "../domain/history";
-import { habitStats, summarize } from "../domain/habits";
+import { habitStats, indexCheckIns, summarize } from "../domain/habits";
 import {
   datesBetween,
   formatDate,
@@ -28,9 +28,10 @@ export function Statistics() {
       datesBetween(first, today),
       today,
     );
+    const index = indexCheckIns(completions, today);
     const streaks = habits.map((h) => ({
       archived: h.archived,
-      ...habitStats(h, completions, today),
+      ...habitStats(h, index, today),
     }));
     const weekly = dailyProgress(
       habits,

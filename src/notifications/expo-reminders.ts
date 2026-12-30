@@ -1,12 +1,13 @@
 import { Platform } from "react-native";
 import { requireOptionalNativeModule } from "expo";
 import type { NotificationContentInput } from "expo-notifications";
+import { getRepository } from "../data/connection";
 import type { Completion, Habit } from "../domain/models";
 import { parseDate } from "../domain/dates";
 import {
   REMINDER_CATEGORY,
   NOTIFICATION_TASK,
-  reconcileSnoozes,
+  reconcileNotificationTray,
 } from "./actions";
 import {
   TEST_REMINDER_ID,
@@ -118,9 +119,14 @@ export function syncReminders(
         message: "Local reminders are available in the iOS and Android app.",
       };
     try {
-      const n = await nativeNotifications();
+      // Turning reminders off must work even when registration or permission lookup fails.
+      const n = enabled ? await nativeNotifications() : await import("expo-notifications");
       const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
       const driver: ReminderDriver = {
+        reservations: Platform.OS === "ios" ? {
+          loadReminderReservations: async () => (await getRepository()).loadReminderReservations(),
+          saveReminderReservations: async ids => (await getRepository()).saveReminderReservations(ids),
+        } : undefined,
         list: async () =>
           (await n.getAllScheduledNotificationsAsync()).map((item) => ({
             id: item.identifier,
@@ -172,20 +178,34 @@ export function syncReminders(
           });
         },
       };
-      const permission = await n.getPermissionsAsync();
-      const permitted =
-        permission.granted ||
-        permission.ios?.status === n.IosAuthorizationStatus.PROVISIONAL;
+      const permission = enabled ? await n.getPermissionsAsync() : null;
+      const active = !!permission && (permission.granted ||
+        permission.ios?.status === n.IosAuthorizationStatus.PROVISIONAL);
       const snapshot = {
         habits,
         completions,
         settings: {
           theme: "system" as const,
-          remindersEnabled: enabled && permitted,
+          remindersEnabled: active,
           hapticsEnabled: false,
         },
       };
-      await reconcileSnoozes(
+      // Cancel future requests before touching the tray. Each namespace must
+      // get a chance to sync even when another operation fails.
+      let cleanupError: Error | undefined;
+      if (!active) {
+        try {
+          await reconcileReminders(driver, [], false);
+        } catch {
+          cleanupError = new Error("Some reminders could not be canceled. Retry in Settings.");
+        }
+        try {
+          await driver.cancel(TEST_REMINDER_ID);
+        } catch {
+          cleanupError ??= new Error("The test reminder could not be canceled. Retry in Settings.");
+        }
+      }
+      await reconcileNotificationTray(
         {
           scheduled: async () =>
             (await n.getAllScheduledNotificationsAsync()).map((item) => ({
@@ -196,27 +216,19 @@ export function syncReminders(
             (await n.getPresentedNotificationsAsync()).map((item) => ({
               id: item.request.identifier,
               data: item.request.content.data ?? {},
+              deliveredAt: item.date,
             })),
           cancel: (id) => n.cancelScheduledNotificationAsync(id),
           dismiss: (id) => n.dismissNotificationAsync(id),
         },
         snapshot,
         today,
-      );
-      if (!enabled) {
-        await n.cancelScheduledNotificationAsync(TEST_REMINDER_ID);
-        await reconcileReminders(driver, [], false);
-        return {
-          state: "off",
-          message: "Reminders are off.",
-        };
-      }
-      if (
-        !permission.granted &&
-        permission.ios?.status !== n.IosAuthorizationStatus.PROVISIONAL
-      ) {
-        await n.cancelScheduledNotificationAsync(TEST_REMINDER_ID);
-        await reconcileReminders(driver, [], false);
+      ).catch(error => {
+        cleanupError ??= error instanceof Error ? error : new Error("Retry reminders in Settings.");
+      });
+      if (!active) {
+        if (cleanupError) throw cleanupError;
+        if (!enabled) return { state: "off", message: "Reminders are off." };
         return {
           state: "denied",
           message:
@@ -230,7 +242,10 @@ export function syncReminders(
         completions,
         supportsDeferredReminders,
       );
-      await reconcileReminders(driver, plans, true);
+      // Reserve iOS notification slots for tests and snoozes. Android reports
+      // scheduling failures through its own driver.
+      await reconcileReminders(driver, plans, true, Platform.OS === "android" ? Infinity : 60);
+      if (cleanupError) throw cleanupError;
       return {
         state: "ready",
         message: plans.length

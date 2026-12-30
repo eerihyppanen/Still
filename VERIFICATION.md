@@ -1,6 +1,31 @@
 # Verification record
 
-October 27–December 12, 2026.
+October 27–December 30, 2026.
+
+## Deferred reminder capacity — December 30, 2026
+
+- TypeScript, Expo lint and 143 tests passed. All 75 calendar and reminder tests passed in each of Helsinki, New York, Kolkata and Honolulu. The Expo iOS bundle exported successfully.
+- At 60 slots, expanding a Monday habit to five weekdays and checking it off early preserved all four daily habits and the other 55 weekday alerts. The one-time alert stayed on Monday. Undo restored the original schedule.
+- After simulated delivery removed the one-time alert, the test closed and reopened a SQLite file. The next sync restored all 60 original weekday alerts even with another daily habit first in the list. A separate test exercised the Expo sync code with a simulated notification queue.
+- Failed cancellations blocked duplicate alerts in both directions between daily and one-time requests. Other habits continued to schedule. A missing weekday remained reserved for retry, and disabling reminders released the reservations.
+- Notification delivery and failures were simulated. This pass did not run on an iPhone or produce a new Android APK.
+
+## Reminder recovery — December 30, 2026
+
+- TypeScript, Expo lint and 136 tests passed with `npm run check`. All 68 calendar and reminder tests passed in each of Helsinki, New York, Kolkata and Honolulu.
+- At the iOS limit of 60 slots, an early weekday check-in left 55 repeating alerts and one dated alert. Still reserved the other four slots for that habit. Undo restored the original 60 alerts, including all five weekdays, even with an extra daily habit first in the list. Retrying preserved the same schedule.
+- A simulated cancellation failure during a time zone change left the affected alert in place while the others updated. A retry corrected the remaining alert. Failed cleanup of a partially scheduled request also allowed later alerts to proceed.
+- Tests ran Still’s sync code against an in-memory notification store. A failed dismissal left future habit reminders, snoozes and test notifications canceled after switching reminders off. A failed cancellation left only the affected request pending and surfaced a retry error. These checks simulated device errors. No new native build or physical-device test was run for this follow-up.
+
+## Reminder and check-in changes — December 29, 2026
+
+- `npm run check` passed TypeScript, Expo lint and 127 tests. `npm run test:timezones` passed all 59 calendar and reminder tests in each of Helsinki, New York, Kolkata and Honolulu.
+- Scheduler tests cover 12 weekday habits plus one daily habit. With a 60-slot limit, the original 60 alerts stay scheduled and the extra habit produces a warning. Without that limit, all 61 alerts are scheduled. Other tests cover partial failures, retries, delayed delivery across midnight and unrelated notifications.
+- In a fixture with ten habits and 365 daily check-ins each, calculating the ten current streaks read 3,650 check-in records instead of 36,500. Both paths returned ten 365-day streaks. This measures record reads, not elapsed time.
+- On a Pixel 7 emulator running Android 16 in airplane mode, installing the test build over 1.2.1 preserved a sample habit and its pinned widget. With the emulator clock advanced past the scheduled time, a daily reminder appeared. It remained visible when Still opened from the widget and disappeared after the in-app check-in. Undo returned Today to zero of one complete.
+- Undo also worked in habit details and Calendar. Checking in on December 29, selecting December 30 and then tapping Undo removed the December 29 check-in and left December 30 unchanged. The emulator used an extended accessibility timeout.
+- The first widget implementation sometimes reused a stale layout when Android delivered the midnight alarm. After switching to an explicit widget refresh, the pinned widget changed from December 30 with one of one complete to December 31 with zero of one complete without opening Still. The next alarm was set for January 1. Moving the clock back to December 30 restored the completed row, then jumping forward to January 1 showed an unchecked row. Android can delay the non-waking alarm while the device sleeps.
+- Android release assembly and lint passed with zero errors and the same 21 app warnings as 1.4.4. The reminder module had no lint issues. The widget refresh helper isolates one `RestrictedApi` lint exception for the Glance ID type required by Expo Widgets 58. The APK requests neither internet access nor exact alarm permissions. Physical devices, iOS and reboot recovery were not tested in this pass. No new release was published.
 
 ## Android 1.4.4 — December 12, 2026
 

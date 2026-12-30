@@ -16,6 +16,7 @@ for (const zone of [
       "tests/habits.test.ts",
       "tests/history.test.ts",
       "tests/reminder-actions.test.ts",
+      "tests/reminder-sync.test.ts",
       "tests/reminders.test.ts",
     ],
     { env: { ...process.env, TZ: zone }, stdio: "inherit" },

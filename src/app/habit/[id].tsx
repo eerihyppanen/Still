@@ -8,6 +8,7 @@ import { streakLabel, weeklyGoalLabel } from "../../domain/labels";
 import { TIME_GROUPS } from "../../domain/groups";
 import { scheduleLabel } from "../../components/HabitRow";
 import { CalendarHistory } from "../../components/CalendarHistory";
+import { useCheckInUndo } from "../../components/useCheckInUndo";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { PauseHabit } from "../../components/PauseHabit";
 import { useTheme } from "../../theme/ThemeProvider";
@@ -15,6 +16,7 @@ export default function HabitDetail() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const app = useApp();
+  const { toggle, undo } = useCheckInUndo();
   const { colors } = useTheme();
   const habit = app.habits.find((h) => h.id === id);
   const [confirm, setConfirm] = useState<"archive" | "delete" | null>(null);
@@ -50,7 +52,7 @@ export default function HabitDetail() {
     }
   }
   return (
-    <Screen>
+    <Screen footer={undo} hasHeader>
       <Stack.Screen
         options={{
           headerRight: () => (
@@ -115,6 +117,7 @@ export default function HabitDetail() {
       </Card>
       {!habit.archived && <PauseHabit habit={habit} />}
       <CalendarHistory
+        onToggle={toggle}
         habits={[habit]}
         records={app.completions}
         today={app.today}
