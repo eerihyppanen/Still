@@ -2,7 +2,7 @@
   "expo": {
     "name": "Still",
     "slug": "still",
-    "version": "1.4.4",
+    "version": "1.4.5",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -75,7 +75,7 @@
       "predictiveBackGestureEnabled": true,
       "package": "com.still.habits",
       "allowBackup": false,
-      "versionCode": 10
+      "versionCode": 11
     },
     "web": {
       "favicon": "./assets/favicon.png",

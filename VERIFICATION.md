@@ -2,6 +2,13 @@
 
 October 27–December 30, 2026.
 
+## Android 1.4.5 — December 30, 2026
+
+- Merged [PR #3](https://github.com/eerihyppanen/Still/pull/3) and reran TypeScript, Expo lint and all 143 tests on the release version. All passed. The 75 calendar and reminder tests also passed in each of Helsinki, New York, Kolkata and Honolulu.
+- Android release assembly and lint passed with zero errors and the same 21 app warnings as 1.4.4. The reminder module had no lint issues.
+- The [1.4.5 APK](https://github.com/eerihyppanen/Still/releases/tag/v1.4.5) has version code 11, package `com.still.habits` and arm64-v8a and x86_64 builds. APK signature verification confirmed the same Android debug certificate as the published 1.4.4 APK. Inspection confirmed no internet, network-state, shared storage, overlay or exact alarm permissions. See [APK checksums](./releases/SHA256SUMS.txt).
+- On a Pixel 7 emulator running Android 16 in airplane mode, created a habit in the published 1.4.4 build and checked it off. Installing 1.4.5 over it preserved the habit, completion and one-day streak. Unchecking, completing again and tapping Undo returned Today to zero of one complete. The unchecked habit remained after a cold start. Physical devices were not tested.
+
 ## Deferred reminder capacity — December 30, 2026
 
 - TypeScript, Expo lint and 143 tests passed. All 75 calendar and reminder tests passed in each of Helsinki, New York, Kolkata and Honolulu. The Expo iOS bundle exported successfully.

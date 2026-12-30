@@ -12,7 +12,7 @@ Android screenshots with sample habits.
 
 ## Design decisions
 
-- **Keep the daily list easy to scan.** Today shows unfinished habits first and folds completed check-ins into a section you can reopen to undo one. A tap saves to SQLite and updates the screen as soon as the save succeeds. Reminder updates happen in the background.
+- **Keep the daily list easy to scan.** Today shows unfinished habits first. After a check-in saves to SQLite, a brief Undo button lets you correct a stray tap. You can also reopen the completed section later. Reminder updates happen in the background.
 - **Keep data on the phone.** SQLite stores habits, settings, and check-ins. Android release builds have no internet permission and opt out of automatic backup and device transfer. That keeps tracking independent of an account or server, and it means uninstalling the app can erase your history.
 - **Let routines change without rewriting their history.** Schedule edits take effect from the date of the change. Earlier check-ins still use the schedule that was active then. Paused days are skipped in scheduled-day streaks, and flexible weekly goals let you choose which days count toward the target.
 - **Make reminders resume on their own.** The first reminder after a pause used to be a one-off. If you missed it, the next reminder depended on reopening Still. The Android app now schedules a repeating reminder that starts on the first eligible day. On a Pixel 7 emulator, a second reminder arrived after both a pause and a completed weekly goal while the app stayed closed.
