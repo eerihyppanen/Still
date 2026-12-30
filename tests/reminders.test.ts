@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   buildReminderPlan,
   reconcileReminders,
@@ -8,6 +11,8 @@ import {
   type ScheduledReminder,
 } from "../src/notifications/reminders";
 import type { Completion, Habit } from "../src/domain/models";
+import { HabitRepository } from "../src/data/repository";
+import { sqliteAdapter } from "./sqlite-adapter";
 const habit: Habit = {
   id: "h",
   name: "Read",
@@ -48,8 +53,13 @@ test("moving back before a pause preserves eligible reminders on either side of 
 });
 function driver() {
   const scheduled = new Map<string, ScheduledReminder>();
+  let reservations: string[] = [];
   let fail = false;
   const os: ReminderDriver = {
+    reservations: {
+      async loadReminderReservations() { return reservations; },
+      async saveReminderReservations(ids) { reservations = [...ids]; },
+    },
     async list() {
       return [...scheduled.values()];
     },
@@ -349,6 +359,122 @@ test("iOS keeps all five weekdays through a full-capacity check-in, Undo and ret
     assert.deepEqual(scheduled, original);
   }
 });
+const monday = "2026-10-26";
+const earlyMonday = new Date(2026, 9, 26, 8);
+const routine = (id: string, weekdays: Habit["schedules"][number]["weekdays"]): Habit => ({
+  ...habit, id, schedules: [{ effectiveDate: monday, weekdays }],
+});
+const weekdayRoutine = (id: string) => routine(id, [1, 2, 3, 4, 5]);
+const dailyRoutine = (id: string) => routine(id, [0, 1, 2, 3, 4, 5, 6]);
+const mondayPlan = (habits: Habit[], checked?: string) =>
+  buildReminderPlan(habits, monday, "UTC", checked ? [{ habitId: checked, date: monday }] : [], false, earlyMonday);
+
+test("expanding Monday to weekdays and checking in cannot evict four daily reminders", async () => {
+  const { scheduled, os } = driver();
+  const others = [
+    ...Array.from({ length: 11 }, (_, i) => weekdayRoutine(String(i))),
+    ...Array.from({ length: 4 }, (_, i) => dailyRoutine("daily" + i)),
+  ];
+  await reconcileReminders(os, mondayPlan([routine("h", [1]), ...others]), true);
+  const original = new Map(scheduled);
+  assert.equal(original.size, 60);
+  const expanded = [weekdayRoutine("h"), ...others];
+  const scheduledPlans = new Map<string, ReminderPlan>();
+  const schedule = os.schedule;
+  os.schedule = async plan => {
+    scheduledPlans.set(plan.id, plan);
+    await schedule(plan);
+  };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await assert.rejects(reconcileReminders(os, mondayPlan(expanded, "h"), true), /60/);
+    for (let i = 0; i < 4; i++) assert.ok(scheduled.has(`still:daily${i}:daily`));
+    assert.ok(scheduled.has("still:h:resume"));
+    assert.equal(scheduledPlans.get("still:h:resume")?.occurrenceDate, "2026-11-02");
+  }
+  await assert.rejects(reconcileReminders(os, mondayPlan(expanded), true), /60/);
+  assert.deepEqual(scheduled, original);
+});
+
+test("a delivered resume keeps all five reserved weekdays after reopening SQLite", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "still-reminder-test-"));
+  const path = join(dir, "still.db");
+  let adapter = sqliteAdapter(path);
+  t.after(() => {
+    adapter.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const { scheduled, os } = driver();
+  const first = { ...os, reservations: new HabitRepository(adapter.db) };
+  await first.reservations.initialize();
+  const habits = Array.from({ length: 12 }, (_, i) => weekdayRoutine(String(i)));
+  await reconcileReminders(first, mondayPlan(habits), true);
+  const original = new Map(scheduled);
+  const all = [dailyRoutine("extra"), ...habits];
+  await assert.rejects(reconcileReminders(first, mondayPlan(all, "11"), true), /60/);
+  assert.ok(scheduled.delete("still:11:resume"), "iOS delivered the one-shot notification");
+  assert.equal(scheduled.size, 55);
+  adapter.close();
+  adapter = sqliteAdapter(path);
+  const restarted = { ...os, reservations: new HabitRepository(adapter.db) };
+  await restarted.reservations.initialize();
+  const next = buildReminderPlan(all, "2026-10-27", "UTC", [{ habitId: "11", date: monday }]);
+  await assert.rejects(reconcileReminders(restarted, next, true), /60/);
+  assert.deepEqual(scheduled, original);
+  assert.deepEqual(await restarted.reservations.loadReminderReservations(), []);
+});
+
+test("failed resume cancellation blocks a duplicate daily alert but allows other habits and retry", async () => {
+  const { scheduled, os } = driver();
+  const daily = dailyRoutine("h");
+  await reconcileReminders(os, mondayPlan([daily], "h"), true);
+  const cancel = os.cancel;
+  os.cancel = async id => {
+    if (id === "still:h:resume") throw new Error("Cannot cancel");
+    await cancel(id);
+  };
+  const undone = mondayPlan([daily, dailyRoutine("other")]);
+  await assert.rejects(reconcileReminders(os, undone, true), /Retry/);
+  assert.deepEqual([...scheduled.keys()].sort(), ["still:h:resume", "still:other:daily"]);
+  os.cancel = cancel;
+  await reconcileReminders(os, undone, true);
+  assert.deepEqual([...scheduled.keys()].sort(), ["still:h:daily", "still:other:daily"]);
+});
+
+test("a failed weekday restoration keeps the missing day reserved until retry", async () => {
+  const { scheduled, os } = driver();
+  await reconcileReminders(os, mondayPlan([habit], "h"), true, 2);
+  scheduled.delete("still:h:resume");
+  const schedule = os.schedule;
+  os.schedule = async plan => {
+    if (plan.id === "still:h:4") throw new Error("Cannot restore Wednesday");
+    await schedule(plan);
+  };
+  const next = mondayPlan([dailyRoutine("extra"), habit]);
+  await assert.rejects(reconcileReminders(os, next, true, 2), /Retry/);
+  assert.deepEqual([...scheduled.keys()], ["still:h:2"]);
+  os.schedule = schedule;
+  await assert.rejects(reconcileReminders(os, next, true, 2), /2 reminder slots/);
+  assert.deepEqual([...scheduled.keys()].sort(), ["still:h:2", "still:h:4"]);
+});
+
+test("turning off reminders releases deferred slots for the next enabled schedule", async () => {
+  const { scheduled, os } = driver();
+  await reconcileReminders(os, mondayPlan([habit], "h"), true, 2);
+  await reconcileReminders(os, [], false, 2);
+  const next = mondayPlan([dailyRoutine("extra"), habit]);
+  await assert.rejects(reconcileReminders(os, next, true, 2), /2 reminder slots/);
+  assert.deepEqual([...scheduled.keys()], ["still:extra:daily"]);
+});
+
+test("failed recurring cancellation also blocks the overlapping one-shot on check-in", async () => {
+  const { scheduled, os } = driver();
+  const daily = dailyRoutine("h");
+  await reconcileReminders(os, mondayPlan([daily]), true);
+  os.cancel = async () => { throw new Error("Cannot cancel"); };
+  await assert.rejects(reconcileReminders(os, mondayPlan([daily, dailyRoutine("other")], "h"), true), /Retry/);
+  assert.deepEqual([...scheduled.keys()].sort(), ["still:h:daily", "still:other:daily"]);
+});
+
 test("Undo can recover an older schedule that already lent out a deferred weekday slot", async () => {
   const { os, scheduled } = driver();
   const today = "2026-10-26";

@@ -2,6 +2,14 @@
 
 October 27–December 30, 2026.
 
+## Deferred reminder capacity — December 30, 2026
+
+- TypeScript, Expo lint and 143 tests passed. All 75 calendar and reminder tests passed in each of Helsinki, New York, Kolkata and Honolulu. The Expo iOS bundle exported successfully.
+- At 60 slots, expanding a Monday habit to five weekdays and checking it off early preserved all four daily habits and the other 55 weekday alerts. The one-time alert stayed on Monday. Undo restored the original schedule.
+- After simulated delivery removed the one-time alert, the test closed and reopened a SQLite file. The next sync restored all 60 original weekday alerts even with another daily habit first in the list. A separate test exercised the Expo sync code with a simulated notification queue.
+- Failed cancellations blocked duplicate alerts in both directions between daily and one-time requests. Other habits continued to schedule. A missing weekday remained reserved for retry, and disabling reminders released the reservations.
+- Notification delivery and failures were simulated. This pass did not run on an iPhone or produce a new Android APK.
+
 ## Reminder recovery — December 30, 2026
 
 - TypeScript, Expo lint and 136 tests passed with `npm run check`. All 68 calendar and reminder tests passed in each of Helsinki, New York, Kolkata and Honolulu.

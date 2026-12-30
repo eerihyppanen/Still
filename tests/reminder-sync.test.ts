@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import test from "node:test";
 import { TEST_REMINDER_ID } from "../src/notifications/test-reminder";
+import type { Habit } from "../src/domain/models";
 
 // Only replace the platform boundary. Exercise the real sync queue and driver.
 const hooks = registerHooks({
   resolve(specifier, context, next) {
-    if (["expo", "react-native", "expo-notifications", "./fixtures/notification-device.mjs"].includes(specifier)) {
+    if (["expo", "react-native", "expo-notifications", "expo-sqlite", "./fixtures/notification-device.mjs"].includes(specifier)) {
       return { shortCircuit: true, url: new URL("./fixtures/notification-device.mts", import.meta.url).href };
     }
     return next(specifier, context);
@@ -80,4 +81,31 @@ test("turning reminders off works even when permission lookup is unavailable", a
   failures.add("permission");
   assert.equal((await syncReminders([], false, today)).state, "off");
   assert.deepEqual([...pending], ["other"]);
+});
+
+test("iOS sync restores a full recurring schedule after the one-shot leaves the device queue", async () => {
+  const { syncReminders } = await import("../src/notifications/expo-reminders");
+  const { pending } = device;
+  pending.clear();
+  const habits = Array.from({ length: 12 }, (_, i): Habit => ({
+    id: String(i), name: "Read", emoji: "📖", color: "#6B56BB", description: "",
+    archived: false, createdDate: today, reminderTime: "09:30",
+    schedules: [{ effectiveDate: today, weekdays: [1, 2, 3, 4, 5] }],
+    periods: [{ startDate: today, endDate: null }],
+  }));
+  assert.equal((await syncReminders(habits, true, today)).state, "ready");
+  assert.equal(pending.size, 60);
+  const original = new Set(pending);
+  const paused: Habit = {
+    ...habits[0]!, periods: [{ startDate: "2026-11-02", endDate: null }],
+  };
+  const extra: Habit = {
+    ...habits[0]!, id: "extra", schedules: [{ effectiveDate: today, weekdays: [0, 1, 2, 3, 4, 5, 6] }],
+  };
+  const all = [extra, paused, ...habits.slice(1)];
+  assert.equal((await syncReminders(all, true, today)).state, "error");
+  assert.ok(pending.delete("still:0:resume"));
+  assert.equal(pending.size, 55);
+  assert.equal((await syncReminders(all, true, "2026-11-02")).state, "error");
+  assert.deepEqual(pending, original);
 });

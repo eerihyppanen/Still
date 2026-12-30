@@ -1,6 +1,7 @@
 import { Platform } from "react-native";
 import { requireOptionalNativeModule } from "expo";
 import type { NotificationContentInput } from "expo-notifications";
+import { getRepository } from "../data/connection";
 import type { Completion, Habit } from "../domain/models";
 import { parseDate } from "../domain/dates";
 import {
@@ -122,6 +123,10 @@ export function syncReminders(
       const n = enabled ? await nativeNotifications() : await import("expo-notifications");
       const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
       const driver: ReminderDriver = {
+        reservations: Platform.OS === "ios" ? {
+          loadReminderReservations: async () => (await getRepository()).loadReminderReservations(),
+          saveReminderReservations: async ids => (await getRepository()).saveReminderReservations(ids),
+        } : undefined,
         list: async () =>
           (await n.getAllScheduledNotificationsAsync()).map((item) => ({
             id: item.identifier,

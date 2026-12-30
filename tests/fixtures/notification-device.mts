@@ -1,7 +1,12 @@
 // Minimal notification store for running the Expo adapter without a native runtime.
+import { sqliteAdapter } from "../sqlite-adapter.js";
+export async function openDatabaseAsync() {
+  return sqliteAdapter().db;
+}
 export const Platform = { OS: "ios" };
 export const requireOptionalNativeModule = () => null;
 export const IosAuthorizationStatus = { PROVISIONAL: 3 };
+export const SchedulableTriggerInputTypes = { DAILY: "daily", WEEKLY: "weekly", DATE: "date" };
 export const pending = new Set<string>();
 export const delivered = new Set<string>();
 export const failures = new Set<string>();
@@ -17,6 +22,10 @@ function request(identifier: string) {
 }
 export async function getAllScheduledNotificationsAsync() {
   return [...pending].map(request);
+}
+export async function scheduleNotificationAsync({ identifier }: { identifier: string }) {
+  pending.add(identifier);
+  return identifier;
 }
 export async function getPresentedNotificationsAsync() {
   return [...delivered].map(id => ({ request: request(id) }));
